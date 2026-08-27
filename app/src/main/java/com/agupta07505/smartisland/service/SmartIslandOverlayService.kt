@@ -704,7 +704,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     }
 
     private fun openNotification(notification: IslandNotification, mode: AppLaunchMode = AppLaunchMode.Fullscreen) {
-        if (mode != AppLaunchMode.Freeform) windowControls?.hide()
+        if (mode != AppLaunchMode.Freeform) windowControls?.hideActiveControls()
         val windowOptions = if (mode == AppLaunchMode.Fullscreen || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             null
         } else {
@@ -775,7 +775,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     }
 
     private fun launchApp(packageName: String, mode: AppLaunchMode) {
-        if (mode != AppLaunchMode.Freeform) windowControls?.hide()
+        if (mode != AppLaunchMode.Freeform) windowControls?.hideActiveControls()
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
             Toast.makeText(this, "App is no longer available", Toast.LENGTH_SHORT).show()

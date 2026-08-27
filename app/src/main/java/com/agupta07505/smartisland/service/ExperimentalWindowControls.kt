@@ -44,7 +44,19 @@ class ExperimentalWindowControls(
         val taskId: Int,
         val packageName: String,
         val restoreBounds: Rect,
-        val handle: View
+        val handle: View,
+        var onLeft: Boolean,
+        var centerY: Int
+    )
+    private data class ParkingSlot(
+        val onLeft: Boolean,
+        val centerY: Int
+    )
+    private data class TrackedWindow(
+        val taskId: Int,
+        val packageName: String,
+        var bounds: Rect,
+        var parkingSlot: ParkingSlot? = null
     )
 
     private enum class Corner { TopLeft, TopRight, BottomLeft, BottomRight }
@@ -54,11 +66,13 @@ class ExperimentalWindowControls(
     private val resizeRequests = Channel<ResizeRequest>(Channel.CONFLATED)
     private val cornerHandles = mutableMapOf<Corner, View>()
     private val parkedTasks = mutableMapOf<Int, ParkedTask>()
+    private val trackedWindows = mutableMapOf<Int, TrackedWindow>()
     private var bottomHandle: View? = null
     private var restoreHandle: View? = null
     private var activeTaskId: Int? = null
     private var activePackageName: String? = null
     private var activeBounds: Rect? = null
+    private var activeParkingSlot: ParkingSlot? = null
     private var controlsMinimized = false
     private var lastOverlayUpdate = 0L
     private var lastResizeSubmit = 0L
@@ -74,11 +88,23 @@ class ExperimentalWindowControls(
     }
 
     fun show(taskId: Int, initialBounds: Rect, packageName: String) {
+        activate(taskId, initialBounds, packageName, restoredParkingSlot = null)
+    }
+
+    private fun activate(
+        taskId: Int,
+        initialBounds: Rect,
+        packageName: String,
+        restoredParkingSlot: ParkingSlot? = null
+    ) {
+        rememberActiveWindow()
         removeActiveViews()
         parkedTasks.remove(taskId)?.let { removeView(it.handle) }
         activeTaskId = taskId
         activePackageName = packageName
         activeBounds = Rect(initialBounds)
+        activeParkingSlot = restoredParkingSlot
+        trackedWindows[taskId] = TrackedWindow(taskId, packageName, Rect(initialBounds), restoredParkingSlot)
         controlsMinimized = false
         PerformanceDiagnostics.setWindowControlsVisible(true)
         showExpandedControls(initialBounds)
@@ -90,8 +116,19 @@ class ExperimentalWindowControls(
      * back to resize/move. We only resynchronize when its own package becomes active.
      */
     fun onForegroundWindowChanged(foregroundPackage: String?) {
-        val packageName = activePackageName ?: return
-        if (foregroundPackage != packageName) return
+        val packageName = activePackageName
+        if (foregroundPackage != packageName) {
+            val target = trackedWindows.values.firstOrNull { it.packageName == foregroundPackage }
+            if (target == null) {
+                hideActiveControls()
+                return
+            }
+            if (target.taskId != activeTaskId) {
+                activate(target.taskId, target.bounds, target.packageName, target.parkingSlot)
+            }
+            return
+        }
+        if (packageName == null) return
         if (bottomHandle == null && restoreHandle == null && cornerHandles.isEmpty()) {
             activeBounds?.let { bounds ->
                 if (controlsMinimized) showRestoreHandle(bounds) else showExpandedControls(bounds)
@@ -113,6 +150,16 @@ class ExperimentalWindowControls(
     /** HOME should clear transient window chrome, while keeping enough task state to restore it. */
     fun hideForHome() {
         if (activeTaskId == null) return
+        activeParkingSlot?.let { slot ->
+            parkActiveTask(slot.onLeft, slot.centerY)
+            return
+        }
+        hideActiveControls()
+    }
+
+    /** Hide only transient chrome. Known freeform tasks and parked bubbles survive. */
+    fun hideActiveControls() {
+        rememberActiveWindow()
         resyncJob?.cancel()
         removeActiveViews()
         PerformanceDiagnostics.setWindowControlsVisible(false)
@@ -123,9 +170,11 @@ class ExperimentalWindowControls(
         removeActiveViews()
         parkedTasks.values.forEach { removeView(it.handle) }
         parkedTasks.clear()
+        trackedWindows.clear()
         activeTaskId = null
         activePackageName = null
         activeBounds = null
+        activeParkingSlot = null
         controlsMinimized = false
         PerformanceDiagnostics.setWindowControlsVisible(false)
     }
@@ -290,10 +339,12 @@ class ExperimentalWindowControls(
 
     private fun backgroundActiveTask() {
         val taskId = activeTaskId ?: return
+        trackedWindows.remove(taskId)
         removeActiveViews()
         activeTaskId = null
         activePackageName = null
         activeBounds = null
+        activeParkingSlot = null
         controlsMinimized = false
         PerformanceDiagnostics.setWindowControlsVisible(false)
         scope.launch {
@@ -302,28 +353,35 @@ class ExperimentalWindowControls(
         }
     }
 
-    private fun parkActiveTask(onLeft: Boolean) {
+    private fun parkActiveTask(onLeft: Boolean, centerY: Int = activeBounds?.centerY() ?: 0) {
         val taskId = activeTaskId ?: return
         val packageName = activePackageName ?: return
         val restoreBounds = Rect(activeBounds ?: return)
         removeActiveViews()
+        lateinit var parkedTask: ParkedTask
         val sideHandle = appIconView(packageName).also { view ->
             view.setOnClickListener {
-                parkedTasks.remove(taskId)
+                val parked = parkedTasks.remove(taskId) ?: return@setOnClickListener
                 removeView(view)
                 scope.launch {
                     ShizukuManager.resizeTask(taskId, restoreBounds)
                     ShizukuManager.focusTask(taskId)
-                    show(taskId, restoreBounds, packageName)
+                    activate(taskId, restoreBounds, packageName, ParkingSlot(parked.onLeft, parked.centerY))
                 }
             }
-            installParkedHandleGesture(view, restoreBounds, onLeft)
-            addView(view, sideHandleParams(restoreBounds, onLeft))
+            installParkedHandleGesture(view, onLeft, centerY) { side, y ->
+                parkedTask.onLeft = side
+                parkedTask.centerY = y
+            }
+            addView(view, sideHandleParams(onLeft, centerY))
         }
-        parkedTasks[taskId] = ParkedTask(taskId, packageName, restoreBounds, sideHandle)
+        parkedTask = ParkedTask(taskId, packageName, restoreBounds, sideHandle, onLeft, centerY)
+        parkedTasks[taskId] = parkedTask
+        trackedWindows.remove(taskId)
         activeTaskId = null
         activePackageName = null
         activeBounds = null
+        activeParkingSlot = null
         controlsMinimized = false
         PerformanceDiagnostics.setWindowControlsVisible(false)
         scope.launch {
@@ -347,12 +405,17 @@ class ExperimentalWindowControls(
         }
     }
 
-    private fun installParkedHandleGesture(view: View, initialBounds: Rect, initialOnLeft: Boolean) {
+    private fun installParkedHandleGesture(
+        view: View,
+        initialOnLeft: Boolean,
+        initialCenterY: Int,
+        onPositionSettled: (Boolean, Int) -> Unit
+    ) {
         var downX = 0f
         var downY = 0f
         var moved = false
         var onLeft = initialOnLeft
-        var centerY = initialBounds.centerY()
+        var centerY = initialCenterY
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -368,13 +431,19 @@ class ExperimentalWindowControls(
                         return@setOnTouchListener true
                     }
                     moved = true
-                    onLeft = event.rawX < screenBounds().width() / 2f
                     centerY = event.rawY.roundToInt()
-                    updateView(view, sideHandleParams(onLeft, centerY))
+                    updateView(view, floatingBubbleParams(event.rawX.roundToInt(), centerY))
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) view.performClick()
+                    if (!moved) {
+                        view.performClick()
+                    } else {
+                        onLeft = event.rawX < screenBounds().width() / 2f
+                        centerY = event.rawY.roundToInt()
+                        updateView(view, sideHandleParams(onLeft, centerY))
+                        onPositionSettled(onLeft, centerY)
+                    }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> true
@@ -385,6 +454,7 @@ class ExperimentalWindowControls(
 
     private fun applyBounds(bounds: Rect) {
         activeBounds = Rect(bounds)
+        activeTaskId?.let { taskId -> trackedWindows[taskId]?.bounds = Rect(bounds) }
         updateControls(bounds)
         submitCurrentBounds()
     }
@@ -536,6 +606,18 @@ class ExperimentalWindowControls(
     private fun sideHandleParams(onLeft: Boolean, centerY: Int) = params(SIDE_HANDLE_DP.dp, SIDE_HANDLE_DP.dp).apply {
         x = if (onLeft) -SIDE_HANDLE_DP.dp / 4 else screenBounds().right - (SIDE_HANDLE_DP.dp * 3 / 4)
         y = (centerY - height / 2).coerceIn(0, screenBounds().bottom - height)
+    }
+
+    private fun floatingBubbleParams(centerX: Int, centerY: Int) = params(SIDE_HANDLE_DP.dp, SIDE_HANDLE_DP.dp).apply {
+        x = (centerX - width / 2).coerceIn(0, screenBounds().right - width)
+        y = (centerY - height / 2).coerceIn(0, screenBounds().bottom - height)
+    }
+
+    private fun rememberActiveWindow() {
+        val taskId = activeTaskId ?: return
+        val packageName = activePackageName ?: return
+        val bounds = activeBounds ?: return
+        trackedWindows[taskId] = TrackedWindow(taskId, packageName, Rect(bounds), activeParkingSlot)
     }
 
     private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
