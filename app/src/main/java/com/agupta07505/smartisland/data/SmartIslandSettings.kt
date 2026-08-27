@@ -46,6 +46,7 @@ data class SmartIslandSettings(
     val hideFromNotificationShade: Boolean = true,
     val liveActivitiesEnabled: Boolean = true,
     val navigationEnabled: Boolean = true,
+    val mediaNotificationsEnabled: Boolean = true,
     val disabledNotificationPackages: Set<String> = emptySet(),
     val allowedNotificationPackages: Set<String> = emptySet(),
     val useNotificationAllowlist: Boolean = true,

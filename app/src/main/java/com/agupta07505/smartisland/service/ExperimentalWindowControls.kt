@@ -118,11 +118,7 @@ class ExperimentalWindowControls(
     fun onForegroundWindowChanged(foregroundPackage: String?) {
         val packageName = activePackageName
         if (foregroundPackage != packageName) {
-            val target = trackedWindows.values.firstOrNull { it.packageName == foregroundPackage }
-            if (target == null) {
-                hideActiveControls()
-                return
-            }
+            val target = trackedWindows.values.firstOrNull { it.packageName == foregroundPackage } ?: return
             if (target.taskId != activeTaskId) {
                 activate(target.taskId, target.bounds, target.packageName, target.parkingSlot)
             }
@@ -149,6 +145,7 @@ class ExperimentalWindowControls(
 
     /** HOME should clear transient window chrome, while keeping enough task state to restore it. */
     fun hideForHome() {
+        parkKnownBubbleWindowsForHome()
         if (activeTaskId == null) return
         activeParkingSlot?.let { slot ->
             parkActiveTask(slot.onLeft, slot.centerY)
@@ -357,7 +354,36 @@ class ExperimentalWindowControls(
         val taskId = activeTaskId ?: return
         val packageName = activePackageName ?: return
         val restoreBounds = Rect(activeBounds ?: return)
+        val nextWindow = trackedWindows.values.firstOrNull { it.taskId != taskId }
         removeActiveViews()
+        createParkedBubble(taskId, packageName, restoreBounds, onLeft, centerY)
+        trackedWindows.remove(taskId)
+        activeTaskId = null
+        activePackageName = null
+        activeBounds = null
+        activeParkingSlot = null
+        controlsMinimized = false
+        PerformanceDiagnostics.setWindowControlsVisible(false)
+        scope.launch {
+            ShizukuManager.backgroundTask(taskId)
+                .onFailure { android.util.Log.w(TAG, "Unable to park task $taskId", it) }
+            // backgroundTask uses HOME. Immediately returning focus to the other known freeform
+            // task prevents parking one window from making its sibling disappear.
+            nextWindow?.let { other ->
+                ShizukuManager.focusTask(other.taskId)
+                    .onFailure { android.util.Log.w(TAG, "Unable to restore sibling task", it) }
+            }
+        }
+    }
+
+    private fun createParkedBubble(
+        taskId: Int,
+        packageName: String,
+        restoreBounds: Rect,
+        onLeft: Boolean,
+        centerY: Int
+    ) {
+        parkedTasks.remove(taskId)?.let { removeView(it.handle) }
         lateinit var parkedTask: ParkedTask
         val sideHandle = appIconView(packageName).also { view ->
             view.setOnClickListener {
@@ -377,16 +403,21 @@ class ExperimentalWindowControls(
         }
         parkedTask = ParkedTask(taskId, packageName, restoreBounds, sideHandle, onLeft, centerY)
         parkedTasks[taskId] = parkedTask
-        trackedWindows.remove(taskId)
-        activeTaskId = null
-        activePackageName = null
-        activeBounds = null
-        activeParkingSlot = null
-        controlsMinimized = false
-        PerformanceDiagnostics.setWindowControlsVisible(false)
-        scope.launch {
-            ShizukuManager.backgroundTask(taskId)
-                .onFailure { android.util.Log.w(TAG, "Unable to park task $taskId", it) }
+    }
+
+    private fun parkKnownBubbleWindowsForHome() {
+        val activeId = activeTaskId
+        val windowsToPark = trackedWindows.values
+            .filter { it.taskId != activeId && it.parkingSlot != null }
+            .toList()
+        windowsToPark.forEach { window ->
+            val slot = window.parkingSlot ?: return@forEach
+            createParkedBubble(window.taskId, window.packageName, window.bounds, slot.onLeft, slot.centerY)
+            trackedWindows.remove(window.taskId)
+            scope.launch {
+                ShizukuManager.backgroundTask(window.taskId)
+                    .onFailure { android.util.Log.w(TAG, "Unable to park background bubble task", it) }
+            }
         }
     }
 
@@ -587,14 +618,14 @@ class ExperimentalWindowControls(
     }
 
     private fun cornerParams(bounds: Rect, corner: Corner) = params(CORNER_SIZE_DP.dp, CORNER_SIZE_DP.dp).apply {
-        val half = width / 2
+        val overlap = CORNER_EDGE_OVERLAP_DP.dp
         x = when (corner) {
-            Corner.TopLeft, Corner.BottomLeft -> bounds.left - half
-            Corner.TopRight, Corner.BottomRight -> bounds.right - half
+            Corner.TopLeft, Corner.BottomLeft -> bounds.left - width + overlap
+            Corner.TopRight, Corner.BottomRight -> bounds.right - overlap
         }.coerceIn(0, screenBounds().right - width)
         y = when (corner) {
-            Corner.TopLeft, Corner.TopRight -> bounds.top - half
-            Corner.BottomLeft, Corner.BottomRight -> bounds.bottom - half
+            Corner.TopLeft, Corner.TopRight -> bounds.top - height + overlap
+            Corner.BottomLeft, Corner.BottomRight -> bounds.bottom - overlap
         }.coerceIn(0, screenBounds().bottom - height)
     }
 
@@ -663,8 +694,9 @@ class ExperimentalWindowControls(
         const val HANDLE_BOTTOM_INSET_DP = 5
         const val RESTORE_WIDTH_DP = 48
         const val RESTORE_HEIGHT_DP = 18
-        const val CORNER_SIZE_DP = 23
-        const val CORNER_VISUAL_INSET_DP = 4
+        const val CORNER_SIZE_DP = 38
+        const val CORNER_VISUAL_INSET_DP = 10
+        const val CORNER_EDGE_OVERLAP_DP = 6
         const val SIDE_HANDLE_DP = 38
         const val PARKED_HANDLE_TOUCH_SLOP_DP = 8
         const val EDGE_PUSH_DP = 28

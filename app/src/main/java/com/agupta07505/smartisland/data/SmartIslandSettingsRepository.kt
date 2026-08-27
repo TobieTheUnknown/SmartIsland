@@ -75,6 +75,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val HideFromNotificationShade = booleanPreferencesKey("hide_from_notification_shade")
         val LiveActivitiesEnabled = booleanPreferencesKey("live_activities_enabled")
         val NavigationEnabled = booleanPreferencesKey("navigation_enabled")
+        val MediaNotificationsEnabled = booleanPreferencesKey("media_notifications_enabled")
         val DisabledNotificationPackages = stringSetPreferencesKey("disabled_notification_packages")
         val AllowedNotificationPackages = stringSetPreferencesKey("allowed_notification_packages")
         val UseNotificationAllowlist = booleanPreferencesKey("use_notification_allowlist")
@@ -226,6 +227,8 @@ class SmartIslandSettingsRepository(private val context: Context) {
                     ?: defaults.liveActivitiesEnabled,
                 navigationEnabled = prefs[Keys.NavigationEnabled]
                     ?: defaults.navigationEnabled,
+                mediaNotificationsEnabled = prefs[Keys.MediaNotificationsEnabled]
+                    ?: defaults.mediaNotificationsEnabled,
                 disabledNotificationPackages = prefs[Keys.DisabledNotificationPackages]
                     ?.asSequence()
                     ?.filter { it.isNotBlank() && it.length <= MAX_PACKAGE_NAME_LENGTH }
@@ -458,6 +461,9 @@ class SmartIslandSettingsRepository(private val context: Context) {
     }
     suspend fun setNavigationEnabled(value: Boolean) = editSafely {
         it[Keys.NavigationEnabled] = value
+    }
+    suspend fun setMediaNotificationsEnabled(value: Boolean) = editSafely {
+        it[Keys.MediaNotificationsEnabled] = value
     }
     suspend fun setDisabledNotificationPackages(value: Set<String>) = editSafely {
         it[Keys.DisabledNotificationPackages] = value

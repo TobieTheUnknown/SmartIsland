@@ -436,6 +436,16 @@ fun NotificationsAndPrivacySection(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
 
                 ToggleRowItem(
+                    title = "Media notifications",
+                    subtitle = "Show active music and podcast players in Smart Island",
+                    icon = Icons.Rounded.NotificationsActive,
+                    iconColor = Color(0xFFA855F7),
+                    checked = settings.mediaNotificationsEnabled,
+                    onCheckedChange = { scope.launch { repository.setMediaNotificationsEnabled(it) } }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+
+                ToggleRowItem(
                     title = "Turn-by-Turn Map Navigation",
                     subtitle = "Real-time direction arrows and distance for Google Maps & Waze",
                     icon = Icons.Rounded.Map,

@@ -88,6 +88,11 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                             .filter { it.packageName in settings.disabledNotificationPackages }
                             .forEach { notificationRepository.removeNotification(it.key) }
                     }
+                    if (!settings.mediaNotificationsEnabled) {
+                        notificationRepository.notifications.value
+                            .filter { it.mode == IslandMode.Music }
+                            .forEach { notificationRepository.removeNotification(it.key) }
+                    }
                 }
             }
         }
@@ -368,6 +373,10 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
 
         val mediaInfo = if (mode == IslandMode.Music) findMediaInfo(notification, sbn.packageName) else null
         if (mode == IslandMode.Music) {
+            if (!settings.mediaNotificationsEnabled) {
+                notificationRepository.removeNotification(sbn.key)
+                return
+            }
             if (mediaInfo?.isPlaying == true) {
                 clearDismissedStoppedMediaPackage(sbn.packageName)
             } else if (sbn.packageName in dismissedStoppedMediaPackages) {
