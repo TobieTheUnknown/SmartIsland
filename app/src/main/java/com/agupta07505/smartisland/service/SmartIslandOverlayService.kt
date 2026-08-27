@@ -170,7 +170,11 @@ class SmartIslandOverlayService : AccessibilityService() {
                 if (eventWindowType == null ||
                     eventWindowType == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
                 ) {
-                    windowControls?.onForegroundWindowChanged(openedPackage)
+                    if (isHomePackage(openedPackage)) {
+                        windowControls?.hideForHome()
+                    } else {
+                        windowControls?.onForegroundWindowChanged(openedPackage)
+                    }
                 }
                 if (!openedPackage.isNullOrEmpty() &&
                     openedPackage != packageName &&
@@ -184,6 +188,13 @@ class SmartIslandOverlayService : AccessibilityService() {
 
     override fun onInterrupt() {
         // Required override, no-op
+    }
+
+    private fun isHomePackage(candidatePackage: String?): Boolean {
+        if (candidatePackage.isNullOrBlank()) return false
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.queryIntentActivities(homeIntent, 0)
+            .any { it.activityInfo.packageName == candidatePackage }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

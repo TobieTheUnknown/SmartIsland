@@ -110,6 +110,14 @@ class ExperimentalWindowControls(
         }
     }
 
+    /** HOME should clear transient window chrome, while keeping enough task state to restore it. */
+    fun hideForHome() {
+        if (activeTaskId == null) return
+        resyncJob?.cancel()
+        removeActiveViews()
+        PerformanceDiagnostics.setWindowControlsVisible(false)
+    }
+
     fun hide() {
         resyncJob?.cancel()
         removeActiveViews()
@@ -309,6 +317,7 @@ class ExperimentalWindowControls(
                     show(taskId, restoreBounds, packageName)
                 }
             }
+            installParkedHandleGesture(view, restoreBounds, onLeft)
             addView(view, sideHandleParams(restoreBounds, onLeft))
         }
         parkedTasks[taskId] = ParkedTask(taskId, packageName, restoreBounds, sideHandle)
@@ -334,6 +343,42 @@ class ExperimentalWindowControls(
                     activeBounds = Rect(info.bounds)
                     updateControls(info.bounds, force = true)
                 }
+            }
+        }
+    }
+
+    private fun installParkedHandleGesture(view: View, initialBounds: Rect, initialOnLeft: Boolean) {
+        var downX = 0f
+        var downY = 0f
+        var moved = false
+        var onLeft = initialOnLeft
+        var centerY = initialBounds.centerY()
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    if (!moved && abs(dx) < PARKED_HANDLE_TOUCH_SLOP_DP.dp && abs(dy) < PARKED_HANDLE_TOUCH_SLOP_DP.dp) {
+                        return@setOnTouchListener true
+                    }
+                    moved = true
+                    onLeft = event.rawX < screenBounds().width() / 2f
+                    centerY = event.rawY.roundToInt()
+                    updateView(view, sideHandleParams(onLeft, centerY))
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
             }
         }
     }
@@ -488,6 +533,11 @@ class ExperimentalWindowControls(
         y = (bounds.centerY() - height / 2).coerceIn(0, screenBounds().bottom - height)
     }
 
+    private fun sideHandleParams(onLeft: Boolean, centerY: Int) = params(SIDE_HANDLE_DP.dp, SIDE_HANDLE_DP.dp).apply {
+        x = if (onLeft) -SIDE_HANDLE_DP.dp / 4 else screenBounds().right - (SIDE_HANDLE_DP.dp * 3 / 4)
+        y = (centerY - height / 2).coerceIn(0, screenBounds().bottom - height)
+    }
+
     private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
         width,
         height,
@@ -534,6 +584,7 @@ class ExperimentalWindowControls(
         const val CORNER_SIZE_DP = 23
         const val CORNER_VISUAL_INSET_DP = 4
         const val SIDE_HANDLE_DP = 38
+        const val PARKED_HANDLE_TOUCH_SLOP_DP = 8
         const val EDGE_PUSH_DP = 28
         const val ISLAND_TARGET_HALF_WIDTH_DP = 150
         const val MIN_WIDTH_DP = 240
