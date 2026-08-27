@@ -9,7 +9,6 @@ package com.agupta07505.smartisland.ui.expanded
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -51,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandNotification
+import com.agupta07505.smartisland.ui.animateFloatWhenAllowed
 import com.agupta07505.smartisland.ui.bounceClick
 import com.agupta07505.smartisland.util.TimerStopwatchParser
 
@@ -112,14 +112,15 @@ fun TimerExpanded(
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "timerPulse")
-    val pulseScale by infiniteTransition.animateFloat(
+    val pulseScale by infiniteTransition.animateFloatWhenAllowed(
         initialValue = 0.95f,
         targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "timerPulseScale"
+        label = "timerPulseScale",
+        idleValue = 1f
     )
 
     Row(

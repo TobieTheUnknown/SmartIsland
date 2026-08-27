@@ -27,6 +27,7 @@ class SmartIslandSettingsTest {
         assertEquals(5, settings.autoCollapseDelaySeconds)
         assertEquals(true, settings.enableShadow)
         assertEquals(true, settings.enableMusicArtworkBackground)
+        assertEquals(true, settings.mediaNotificationsEnabled)
         assertEquals(0xFF2563EBL, settings.bluetoothColor)
         assertEquals(0xFFF59E0BL, settings.flashlightColor)
         assertEquals(0xFFEF4444L, settings.screenRecordingColor)

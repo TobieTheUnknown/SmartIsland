@@ -73,6 +73,7 @@ class ExperimentalWindowControls(
     private var activePackageName: String? = null
     private var activeBounds: Rect? = null
     private var activeParkingSlot: ParkingSlot? = null
+    private var syntheticHomeDeadlineMs = 0L
     private var controlsMinimized = false
     private var lastOverlayUpdate = 0L
     private var lastResizeSubmit = 0L
@@ -145,12 +146,13 @@ class ExperimentalWindowControls(
 
     /** HOME should clear transient window chrome, while keeping enough task state to restore it. */
     fun hideForHome() {
-        parkKnownBubbleWindowsForHome()
-        if (activeTaskId == null) return
-        activeParkingSlot?.let { slot ->
-            parkActiveTask(slot.onLeft, slot.centerY)
+        // Parking a single task also sends HOME to that task. Do not mistake that synthetic
+        // event for a real launcher visit and collapse every other freeform window with it.
+        if (android.os.SystemClock.elapsedRealtime() <= syntheticHomeDeadlineMs) {
             return
         }
+        parkBubbleWindowsAfterRealHome()
+        if (activeTaskId == null) return
         hideActiveControls()
     }
 
@@ -345,6 +347,7 @@ class ExperimentalWindowControls(
         controlsMinimized = false
         PerformanceDiagnostics.setWindowControlsVisible(false)
         scope.launch {
+            syntheticHomeDeadlineMs = android.os.SystemClock.elapsedRealtime() + SYNTHETIC_HOME_GUARD_MS
             ShizukuManager.backgroundTask(taskId)
                 .onFailure { android.util.Log.w(TAG, "Unable to background task $taskId", it) }
         }
@@ -365,14 +368,9 @@ class ExperimentalWindowControls(
         controlsMinimized = false
         PerformanceDiagnostics.setWindowControlsVisible(false)
         scope.launch {
-            ShizukuManager.backgroundTask(taskId)
+            syntheticHomeDeadlineMs = android.os.SystemClock.elapsedRealtime() + SYNTHETIC_HOME_GUARD_MS
+            ShizukuManager.backgroundTask(taskId, nextWindow?.taskId)
                 .onFailure { android.util.Log.w(TAG, "Unable to park task $taskId", it) }
-            // backgroundTask uses HOME. Immediately returning focus to the other known freeform
-            // task prevents parking one window from making its sibling disappear.
-            nextWindow?.let { other ->
-                ShizukuManager.focusTask(other.taskId)
-                    .onFailure { android.util.Log.w(TAG, "Unable to restore sibling task", it) }
-            }
         }
     }
 
@@ -405,19 +403,26 @@ class ExperimentalWindowControls(
         parkedTasks[taskId] = parkedTask
     }
 
-    private fun parkKnownBubbleWindowsForHome() {
+    private fun parkBubbleWindowsAfterRealHome() {
+        rememberActiveWindow()
         val activeId = activeTaskId
         val windowsToPark = trackedWindows.values
-            .filter { it.taskId != activeId && it.parkingSlot != null }
+            .filter { it.parkingSlot != null }
             .toList()
+        val activeWillBeParked = windowsToPark.any { it.taskId == activeId }
+        if (activeWillBeParked) removeActiveViews()
         windowsToPark.forEach { window ->
             val slot = window.parkingSlot ?: return@forEach
             createParkedBubble(window.taskId, window.packageName, window.bounds, slot.onLeft, slot.centerY)
             trackedWindows.remove(window.taskId)
-            scope.launch {
-                ShizukuManager.backgroundTask(window.taskId)
-                    .onFailure { android.util.Log.w(TAG, "Unable to park background bubble task", it) }
-            }
+        }
+        if (activeWillBeParked) {
+            activeTaskId = null
+            activePackageName = null
+            activeBounds = null
+            activeParkingSlot = null
+            controlsMinimized = false
+            PerformanceDiagnostics.setWindowControlsVisible(false)
         }
     }
 
@@ -705,6 +710,7 @@ class ExperimentalWindowControls(
         const val MIN_HEIGHT_DP = 260
         const val DOUBLE_TAP_TIMEOUT_MS = 350L
         const val OVERLAY_FRAME_MS = 32L
-        const val RESIZE_COMMAND_INTERVAL_MS = 55L
+        const val RESIZE_COMMAND_INTERVAL_MS = 45L
+        const val SYNTHETIC_HOME_GUARD_MS = 750L
     }
 }

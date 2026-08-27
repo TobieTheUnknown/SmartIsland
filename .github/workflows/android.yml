@@ -200,10 +200,10 @@ jobs:
 
           ## Highlights
 
-          - Animated floating island for notifications, calls, music, and charging
-          - Quick access to selected and recently used apps
-          - Customizable size, position, colors, and corner radius
-          - Local, on-device processing with no analytics or Internet permission
+          - Exact per-notification gestures with full-screen, freeform, and split-screen launch modes
+          - Reorderable Apps & Notifications, Media, and native Android Widgets tabs
+          - Shizuku freeform move, resize, edge parking, and multi-window app bubbles
+          - Local, on-device processing with no analytics; network update checks remain optional
           - Free and open-source Android app built with Kotlin and Jetpack Compose
 
           ## Project links

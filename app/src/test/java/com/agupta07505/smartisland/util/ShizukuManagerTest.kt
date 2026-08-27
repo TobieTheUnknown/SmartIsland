@@ -58,4 +58,16 @@ class ShizukuManagerTest {
         val output = "* Task{abc #42 type=standard A=com.example.notes U=0 visible=true mode=freeform}"
         assertEquals(42, ShizukuManager.parseTaskId(output, "com.example.notes"))
     }
+
+    @Test
+    fun backgroundTaskRefocusesSiblingInSameShellSequence() {
+        assertEquals(
+            listOf(
+                "am task focus 41",
+                "input keyevent KEYCODE_HOME",
+                "am task focus 42"
+            ),
+            ShizukuManager.backgroundTaskCommands(taskId = 41, focusAfterTaskId = 42)
+        )
+    }
 }

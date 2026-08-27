@@ -163,8 +163,11 @@ fun WavyMusicSeekBar(
             // We start from the end of the left arc (startX + baseThicknessPx / 2f)
             val pathStartX = startX + baseThicknessPx / 2f
             if (endX > pathStartX) {
-                for (xInt in pathStartX.toInt()..endX.toInt()) {
-                    val x = xInt.toFloat()
+                // Sampling every physical pixel was needlessly expensive on high-density
+                // displays. One point per dp remains visually identical at this scale.
+                val sampleStepPx = density.density.coerceAtLeast(2f)
+                var x = pathStartX
+                while (x < endX) {
                     
                     // Damp the wave near startX and endX so it smoothly meets the flat baseline
                     val dampLeft = ((x - pathStartX) / transitionWidthPx).coerceIn(0f, 1f)
@@ -178,7 +181,9 @@ fun WavyMusicSeekBar(
                     
                     val y = baselineY - (baseThicknessPx / 2f) - (maxWaveHeightPx * damp * normalizedWave)
                     path.lineTo(x, y)
+                    x += sampleStepPx
                 }
+                path.lineTo(endX, baselineY - baseThicknessPx / 2f)
             }
             
             // Draw down to the bottom baseline at progressX

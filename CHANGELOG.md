@@ -4,6 +4,33 @@ All notable changes to Smart Island should be documented in this file.
 
 The format is inspired by Keep a Changelog, and this project uses the GNU General Public License v3.0.
 
+## [5.2.0] - 2026-08-27
+
+### Added
+
+- Unified app and notification gestures: tap opens full screen, swipe down opens freeform, long press opens split screen, and swipe up dismisses only the selected notification or collapses the app launcher.
+- Experimental Shizuku freeform controls with a discreet move handle, four resize corners, task-aware focus transfer, edge parking, draggable app-icon bubbles, and bubble restoration after Home.
+- Reorderable Home, Media, and Widgets tabs. The Media tab can be disabled independently, which also stops media notifications from entering Smart Island.
+- Native Android widget pages with multiple resizable widgets per page, app-grouped picker previews, vertical scrolling, and on-demand `AppWidgetHost` lifecycle.
+- Notification learning mode with an optional per-card block button, reset action, exact per-app rules, and an interactive notification-style gesture tutorial.
+- Configurable Island auto-collapse delay, including a disabled mode, plus hidden developer diagnostics unlocked with eight taps on the version.
+
+### Changed
+
+- Opening or acting on one notification advances to the next card; unrelated notifications remain persistent. Active media notifications remain available when their app is opened and can be dismissed after playback stops.
+- Horizontal and vertical gestures lock to their dominant axis to avoid accidental page changes, notification dismissals, and media seeking.
+- Widget hosting and continuous visual effects pause when they are not visible, the screen is off, or battery saver is active.
+- Freeform resize commands use a conflated, rate-limited stream with an exact final update; waveform paths use density-aware sampling to reduce draw work on high-density screens.
+- Release builds now include resource shrinking, R8 optimization, and a corrected baseline startup profile.
+
+### Fixed
+
+- Prevented grouped Gmail summaries, quick actions, toast dismissals, and swipe-up gestures from removing notifications other than the exact targeted key.
+- Removed duplicate media entries from notification history and allowed stale, stopped media sessions to be dismissed while preserving their ability to return when playback resumes.
+- Kept freeform handles aligned with the focused window and reachable after minimizing, Home, idle periods, or switching between several freeform tasks.
+- Preserved every parked bubble when multiple windows are open. A real Home now recreates all bubble-origin windows locally without recursive Shizuku Home calls; manually parking one task refocuses its sibling atomically.
+- Restored the app list in Apps & Notifications, the expanded navigation pills, functional notification actions, and next-notification behavior after quick actions.
+
 ## [5.1.0] - 2026-08-22
 
 ### Added

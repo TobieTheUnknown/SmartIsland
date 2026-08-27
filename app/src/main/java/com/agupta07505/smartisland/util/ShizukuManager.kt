@@ -221,10 +221,20 @@ object ShizukuManager {
      * Leaves a freeform task without removing it. Focusing it first makes the Home event target
      * the intended activity; Android can then invoke auto-PiP for apps that support it.
      */
-    suspend fun backgroundTask(taskId: Int): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun backgroundTask(taskId: Int, focusAfterTaskId: Int? = null): Result<String> = withContext(Dispatchers.IO) {
         if (taskId < 0) return@withContext Result.failure(IllegalArgumentException("Invalid task"))
-        runShizukuCommands(listOf("am task focus $taskId", "input keyevent KEYCODE_HOME"))
+        if (focusAfterTaskId != null && focusAfterTaskId < 0) {
+            return@withContext Result.failure(IllegalArgumentException("Invalid follow-up task"))
+        }
+        runShizukuCommands(backgroundTaskCommands(taskId, focusAfterTaskId))
     }
+
+    internal fun backgroundTaskCommands(taskId: Int, focusAfterTaskId: Int?): List<String> =
+        buildList {
+            add("am task focus $taskId")
+            add("input keyevent KEYCODE_HOME")
+            focusAfterTaskId?.let { add("am task focus $it") }
+        }
 
     /**
      * Executes ADB shell commands via Shizuku process on IO dispatcher to auto-grant:

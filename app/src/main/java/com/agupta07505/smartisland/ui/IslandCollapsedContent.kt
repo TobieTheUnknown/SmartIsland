@@ -366,24 +366,26 @@ internal fun BatteryCollapsedGlyph(notification: IslandNotification?, settings: 
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "batteryPulse")
-    val pulseScale by infiniteTransition.animateFloat(
+    val pulseScale by infiniteTransition.animateFloatWhenAllowed(
         initialValue = 0.9f,
         targetValue = 1.15f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "batteryScale"
+        label = "batteryScale",
+        idleValue = 1f
     )
 
-    val rotationAngle by infiniteTransition.animateFloat(
+    val rotationAngle by infiniteTransition.animateFloatWhenAllowed(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 8000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "dottedRingRotation"
+        label = "dottedRingRotation",
+        idleValue = 0f
     )
 
     Box(
@@ -800,14 +802,15 @@ private fun DownloadUploadCollapsedRight(
 
     val infiniteTransition = rememberInfiniteTransition(label = "downloadUploadAnim")
 
-    val motionFraction by infiniteTransition.animateFloat(
+    val motionFraction by infiniteTransition.animateFloatWhenAllowed(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1400, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "arrowFlow"
+        label = "arrowFlow",
+        idleValue = 0.5f
     )
 
     val arrowAlpha = when {
@@ -847,14 +850,15 @@ private fun DownloadUploadCollapsedRight(
 @Composable
 internal fun ScreenRecordingCollapsedGlyph(settings: SmartIslandSettings = SmartIslandSettings.Default) {
     val infiniteTransition = rememberInfiniteTransition(label = "collapsedRecordingPulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
+    val pulseAlpha by infiniteTransition.animateFloatWhenAllowed(
         initialValue = 0.4f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 800, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "pulseAlpha"
+        label = "pulseAlpha",
+        idleValue = 1f
     )
 
     val recordingColor = Color(settings.screenRecordingColor)
@@ -880,14 +884,15 @@ internal fun ScreenRecordingCollapsedGlyph(settings: SmartIslandSettings = Smart
 internal fun TimerCollapsedGlyph(notification: IslandNotification?, settings: SmartIslandSettings = SmartIslandSettings.Default) {
     val timerColor = Color(settings.timerColor)
     val infiniteTransition = rememberInfiniteTransition(label = "timerPulse")
-    val pulseScale by infiniteTransition.animateFloat(
+    val pulseScale by infiniteTransition.animateFloatWhenAllowed(
         initialValue = 0.92f,
         targetValue = 1.08f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "timerPulseScale"
+        label = "timerPulseScale",
+        idleValue = 1f
     )
 
     Box(
@@ -915,14 +920,15 @@ internal fun TimerCollapsedGlyph(notification: IslandNotification?, settings: Sm
 internal fun StopwatchCollapsedGlyph(notification: IslandNotification?, settings: SmartIslandSettings = SmartIslandSettings.Default) {
     val stopwatchColor = Color(settings.stopwatchColor)
     val infiniteTransition = rememberInfiniteTransition(label = "stopwatchRotate")
-    val rotation by infiniteTransition.animateFloat(
+    val rotation by infiniteTransition.animateFloatWhenAllowed(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 4000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "stopwatchRot"
+        label = "stopwatchRot",
+        idleValue = 0f
     )
 
     Box(
