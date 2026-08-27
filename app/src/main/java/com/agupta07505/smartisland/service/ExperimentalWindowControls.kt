@@ -85,18 +85,13 @@ class ExperimentalWindowControls(
     }
 
     /**
-     * Called only for application-window changes. HOME/another foreground app temporarily hides
-     * the controls; returning to the freeform task restores and resynchronizes them. This keeps
-     * the overlay event-driven instead of polling the task stack.
+     * Accessibility sends window-state events for transient system surfaces as well as apps.
+     * Do not hide controls on those events: doing so made a freeform window lose its only way
+     * back to resize/move. We only resynchronize when its own package becomes active.
      */
     fun onForegroundWindowChanged(foregroundPackage: String?) {
         val packageName = activePackageName ?: return
-        if (foregroundPackage != packageName) {
-            resyncJob?.cancel()
-            removeActiveViews()
-            PerformanceDiagnostics.setWindowControlsVisible(false)
-            return
-        }
+        if (foregroundPackage != packageName) return
         if (bottomHandle == null && restoreHandle == null && cornerHandles.isEmpty()) {
             activeBounds?.let { bounds ->
                 if (controlsMinimized) showRestoreHandle(bounds) else showExpandedControls(bounds)
