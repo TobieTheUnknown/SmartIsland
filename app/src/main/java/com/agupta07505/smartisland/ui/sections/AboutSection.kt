@@ -9,6 +9,7 @@ package com.agupta07505.smartisland.ui.sections
 
 import android.content.Context
 import android.content.Intent
+import android.appwidget.AppWidgetManager
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.widget.Toast
@@ -86,6 +87,7 @@ import com.agupta07505.smartisland.util.GitHubCommit
 import com.agupta07505.smartisland.util.GitHubContributor
 import com.agupta07505.smartisland.util.GitHubRelease
 import com.agupta07505.smartisland.util.GitHubRepoStats
+import com.agupta07505.smartisland.util.PerformanceDiagnostics
 import com.agupta07505.smartisland.util.runCatchingLogged
 import kotlinx.coroutines.launch
 
@@ -107,6 +109,7 @@ fun AboutSection(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentVersion = remember(context) { getAppVersion(context) }
+    var versionTapCount by remember { mutableStateOf(0) }
 
     var updateState by remember {
         mutableStateOf<UpdateState>(
@@ -718,7 +721,24 @@ fun AboutSection(
                     value = currentVersion,
                     icon = Icons.Rounded.Info,
                     iconTint = Color(0xFF38BDF8),
-                    onClick = {}
+                    onClick = {
+                        if (!settings.developerOptionsEnabled) {
+                            versionTapCount++
+                            val remaining = 8 - versionTapCount
+                            when {
+                                remaining <= 0 -> {
+                                    scope.launch { repository?.setDeveloperOptionsEnabled(true) }
+                                    Toast.makeText(context, "Developer diagnostics enabled", Toast.LENGTH_SHORT).show()
+                                    versionTapCount = 0
+                                }
+                                remaining <= 4 -> Toast.makeText(
+                                    context,
+                                    "$remaining more tap${if (remaining == 1) "" else "s"} for developer diagnostics",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 
@@ -763,6 +783,13 @@ fun AboutSection(
                     }
                 )
             }
+        }
+
+        if (settings.developerOptionsEnabled) {
+            DeveloperDiagnosticsCard(
+                settings = settings,
+                onDisable = { scope.launch { repository?.setDeveloperOptionsEnabled(false) } }
+            )
         }
 
         // 6. Developer & Contact Card
@@ -841,6 +868,128 @@ fun AboutSection(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DeveloperDiagnosticsCard(
+    settings: SmartIslandSettings,
+    onDisable: () -> Unit
+) {
+    val context = LocalContext.current
+    val widgetManager = remember(context) { AppWidgetManager.getInstance(context) }
+    var snapshot by remember { mutableStateOf(PerformanceDiagnostics.snapshot(context)) }
+    val frequentWidgets = remember(settings.widgetIds) {
+        settings.widgetIds.mapNotNull { id ->
+            val info = widgetManager.getAppWidgetInfo(id) ?: return@mapNotNull null
+            val interval = info.updatePeriodMillis
+            if (interval in 1..3_600_000) {
+                info.loadLabel(context.packageManager).toString() to interval
+            } else null
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
+        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.38f))
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("Developer diagnostics", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Measured only while this panel is open or existing operations run",
+                        color = Color.White.copy(alpha = 0.62f),
+                        fontSize = 11.sp
+                    )
+                }
+                Icon(
+                    Icons.Rounded.BugReport,
+                    contentDescription = null,
+                    tint = Color(0xFF38BDF8)
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                DiagnosticMetric("PSS", "${snapshot.pssMb} MB")
+                DiagnosticMetric("Java heap", "${snapshot.javaHeapMb} MB")
+                DiagnosticMetric("Shizuku", snapshot.shizukuCommands.toString())
+                DiagnosticMetric("Resize avg", "${snapshot.averageResizeMs} ms")
+                DiagnosticMetric("Resize max", "${snapshot.maximumResizeMs} ms")
+                DiagnosticMetric("Failures", snapshot.commandFailures.toString())
+                DiagnosticMetric(
+                    "Widget host",
+                    if (snapshot.widgetHostListening) "on (${snapshot.widgetHostListeners})" else "sleeping"
+                )
+                DiagnosticMetric("Handles", if (snapshot.windowControlsVisible) "visible" else "hidden")
+                DiagnosticMetric("Power saver", if (snapshot.powerSaveMode) "on" else "off")
+            }
+
+            if (frequentWidgets.isNotEmpty()) {
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                Text(
+                    "Frequent refresh declared by widgets",
+                    color = Color(0xFFFBBF24),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                )
+                frequentWidgets.forEach { (label, interval) ->
+                    Text(
+                        "• $label — every ${(interval / 60_000).coerceAtLeast(1)} min",
+                        color = Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { snapshot = PerformanceDiagnostics.snapshot(context) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Refresh")
+                }
+                OutlinedButton(
+                    onClick = {
+                        PerformanceDiagnostics.resetCounters()
+                        snapshot = PerformanceDiagnostics.snapshot(context)
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Reset counters")
+                }
+            }
+            Text(
+                "Tap Disable to hide this panel. Enable it again with 8 taps on Version.",
+                color = Color.White.copy(alpha = 0.52f),
+                fontSize = 10.sp,
+                modifier = Modifier.clickable(onClick = onDisable)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticMetric(label: String, value: String) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color.White.copy(alpha = 0.08f)
+    ) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+            Text(label, color = Color.White.copy(alpha = 0.55f), fontSize = 9.sp)
+            Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

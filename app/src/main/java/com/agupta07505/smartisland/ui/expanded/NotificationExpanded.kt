@@ -5,6 +5,8 @@
  * Do not remove or alter this notice. - Per GPL-3.0 Section 4 & Section 5
  */
 
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.agupta07505.smartisland.ui.expanded
 
 import android.app.ActivityOptions
@@ -15,6 +17,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,17 +70,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.agupta07505.smartisland.data.SmartIslandSettings
+import com.agupta07505.smartisland.data.AppLaunchMode
 import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandNotification
 import com.agupta07505.smartisland.ui.bounceClick
 import com.agupta07505.smartisland.util.formatNotificationTime
+import kotlinx.coroutines.launch
 
 @Composable
 fun NotificationExpanded(
     notification: IslandNotification?,
     bottomPadding: Dp,
-    onOpenNotification: () -> Unit,
+    onOpenNotification: (AppLaunchMode) -> Unit,
     onCollapse: () -> Unit,
+    onActionCompleted: () -> Unit,
     showActions: Boolean = true,
     settings: SmartIslandSettings = SmartIslandSettings.Default,
     onReplyStateChanged: (Boolean) -> Unit = {}
@@ -83,8 +91,10 @@ fun NotificationExpanded(
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     var isReplying by remember(notification?.key) { mutableStateOf(false) }
     var replyText by remember(notification?.key) { mutableStateOf("") }
+    var failedActionTitles by remember(notification?.key) { mutableStateOf(emptySet<String>()) }
 
     LaunchedEffect(isReplying) {
         onReplyStateChanged(isReplying)
@@ -105,6 +115,10 @@ fun NotificationExpanded(
         modifier = Modifier
             .fillMaxWidth()
             .wrapContentHeight()
+            .combinedClickable(
+                onClick = { onOpenNotification(AppLaunchMode.Fullscreen) },
+                onLongClick = { onOpenNotification(AppLaunchMode.SplitScreen) }
+            )
             .padding(start = 18.dp, top = 20.dp, end = 18.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -183,6 +197,31 @@ fun NotificationExpanded(
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 8.dp)
             )
+            if (notification != null && !settings.useNotificationAllowlist && settings.showNotificationBlockButton) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF222222))
+                        .bounceClick {
+                            scope.launch {
+                                val settingsRepository = com.agupta07505.smartisland.data.SmartIslandSettingsRepository(context)
+                                settingsRepository.setDisabledNotificationPackages(
+                                    settings.disabledNotificationPackages + notification.packageName
+                                )
+                            }
+                            onActionCompleted()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Block,
+                        contentDescription = "Never show this app in Smart Island",
+                        tint = Color(0xFFFCA5A5),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
         }
 
         // Bottom Section: Inline Quick Reply OR Action Buttons
@@ -215,13 +254,10 @@ fun NotificationExpanded(
                     } else {
                         Toast.makeText(context, "Reply sent: $replyText", Toast.LENGTH_SHORT).show()
                     }
-                    val repo = SmartIslandRepositories.notificationRepository(context)
-                    repo.removeNotification(notification.key)
-                    repo.sendCommand(com.agupta07505.smartisland.data.SmartIslandCommand.CancelNotification(notification.key))
                     isReplying = false
                     onReplyStateChanged(false)
                     keyboardController?.hide()
-                    onCollapse()
+                    onActionCompleted()
                 }
             }
 
@@ -327,7 +363,7 @@ fun NotificationExpanded(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.weight(1f)
                     ) {
-                        notification.actionIntents.forEach { action ->
+                        notification.actionIntents.filterNot { it.title in failedActionTitles }.forEach { action ->
                             val isReplyAction = action.isQuickReply || action.title.lowercase().contains("reply")
                             Box(
                                 modifier = Modifier
@@ -338,15 +374,18 @@ fun NotificationExpanded(
                                         if (isReplyAction) {
                                             isReplying = true
                                         } else {
-                                            if (action.pendingIntent != null) {
-                                                runCatching { action.pendingIntent.send() }
+                                            val didSend = if (action.pendingIntent != null) {
+                                                sendIntentWithOptions(context, action.pendingIntent)
                                             } else {
                                                 Toast.makeText(context, "Clicked: ${action.title}", Toast.LENGTH_SHORT).show()
+                                                false
                                             }
-                                            val repo = SmartIslandRepositories.notificationRepository(context)
-                                            repo.removeNotification(notification.key)
-                                            repo.sendCommand(com.agupta07505.smartisland.data.SmartIslandCommand.CancelNotification(notification.key))
-                                            onCollapse()
+                                            if (didSend) {
+                                                onActionCompleted()
+                                            } else if (action.pendingIntent != null) {
+                                                failedActionTitles = failedActionTitles + action.title
+                                                Toast.makeText(context, "Action unavailable for this app", Toast.LENGTH_SHORT).show()
+                                            }
                                         }
                                     }
                                     .padding(horizontal = 12.dp),
@@ -365,22 +404,6 @@ fun NotificationExpanded(
                     Spacer(modifier = Modifier.weight(1f))
                 }
 
-                // Down Arrow Button on bottom right
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF222222))
-                        .bounceClick { onOpenNotification() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Open App",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
             }
         }
     }

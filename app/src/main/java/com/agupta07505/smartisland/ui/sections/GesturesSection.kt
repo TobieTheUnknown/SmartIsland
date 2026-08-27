@@ -30,8 +30,8 @@ fun GesturesSection() {
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf(
         "1. Tap",
-        "2. Swipe Up",
-        "3. Hold + Swipe Up",
+        "2. Hold",
+        "3. Swipe Up",
         "4. Swipe Down",
         "5. Swipe Left/Right"
     )
@@ -78,7 +78,7 @@ fun GesturesSection() {
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "5 intuitive gestures to control notifications, calls & multitasking",
+                            text = "One consistent gesture language for notifications and app shortcuts",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -88,15 +88,17 @@ fun GesturesSection() {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
                 // Summary Row Chips
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    GestureSummaryBadge(icon = Icons.Rounded.TouchApp, label = "Tap", sub = "Expand", color = Color(0xFF38BDF8), modifier = Modifier.weight(1f))
-                    GestureSummaryBadge(icon = Icons.Rounded.ArrowUpward, label = "Swipe ↑", sub = "Dismiss", color = Color(0xFFEF4444), modifier = Modifier.weight(1f))
-                    GestureSummaryBadge(icon = Icons.Rounded.DeleteSweep, label = "Hold+↑", sub = "Clear All", color = Color(0xFFF59E0B), modifier = Modifier.weight(1f))
-                    GestureSummaryBadge(icon = Icons.Rounded.ArrowDownward, label = "Swipe ↓", sub = "Floating", color = Color(0xFF10B981), modifier = Modifier.weight(1f))
-                    GestureSummaryBadge(icon = Icons.Rounded.Swipe, label = "Swipe ↔", sub = "Switch", color = Color(0xFFA855F7), modifier = Modifier.weight(1f))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GestureSummaryBadge(icon = Icons.Rounded.TouchApp, label = "Tap", sub = "Full screen", color = Color(0xFF38BDF8), modifier = Modifier.weight(1f))
+                        GestureSummaryBadge(icon = Icons.Rounded.TouchApp, label = "Hold", sub = "Split screen", color = Color(0xFF6366F1), modifier = Modifier.weight(1f))
+                        GestureSummaryBadge(icon = Icons.Rounded.ArrowDownward, label = "Swipe ↓", sub = "Window", color = Color(0xFF10B981), modifier = Modifier.weight(1f))
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GestureSummaryBadge(icon = Icons.Rounded.ArrowUpward, label = "Swipe ↑", sub = "Dismiss / close", color = Color(0xFFEF4444), modifier = Modifier.weight(1f))
+                        GestureSummaryBadge(icon = Icons.Rounded.Swipe, label = "Swipe ↔", sub = "Switch", color = Color(0xFFA855F7), modifier = Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -129,47 +131,47 @@ fun GesturesSection() {
             0 -> GestureDetailCard(
                 gestureNumber = "Gesture 1 of 5",
                 gestureName = "Single Tap / Click",
-                actionBadge = "Expand & Collapse",
+                actionBadge = "Open Full Screen",
                 badgeColor = Color(0xFF38BDF8),
                 icon = Icons.Rounded.TouchApp,
-                overview = "Quickly expand the pill to view rich notification cards, media controls, or app shortcuts, and collapse it when done.",
+                overview = "Tap the collapsed island to expand it. Once expanded, tap a notification or an app shortcut to open its app full screen.",
                 steps = listOf(
-                    "Touch Position: Tap once anywhere on the black collapsed island pill at the top of your screen.",
-                    "Finger Motion: Tap cleanly without dragging or swiping.",
-                    "Visual Response: The pill smoothly expands into the full card showing notification details, action buttons, and media scrubber.",
-                    "To Collapse Back: Tap anywhere on the empty screen background or tap outside the expanded card to collapse it back into the pill."
+                    "Collapsed island: tap the pill once to reveal notifications or the app dock.",
+                    "Expanded island: tap the main notification area or an app icon without dragging.",
+                    "Result: the selected app opens full screen and Smart Island collapses.",
+                    "To close without opening: tap anywhere outside the expanded island."
                 ),
                 proTip = "When 'Hide when idle' is enabled, tapping the camera cutout region still awakens the pill and opens your favorite app shortcuts."
             )
             1 -> GestureDetailCard(
                 gestureNumber = "Gesture 2 of 5",
-                gestureName = "Quick Swipe Up",
-                actionBadge = "Dismiss Current Notification",
-                badgeColor = Color(0xFFEF4444),
-                icon = Icons.Rounded.ArrowUpward,
-                overview = "Dismiss the currently active notification card from the island stack without clearing other pending notifications.",
+                gestureName = "Long Press",
+                actionBadge = "Open in Split Screen",
+                badgeColor = Color(0xFF6366F1),
+                icon = Icons.Rounded.TouchApp,
+                overview = "Use the same long-press gesture on a notification or dock app to request split screen.",
                 steps = listOf(
-                    "Touch Position: Touch anywhere on the expanded notification card.",
-                    "Finger Motion: Quickly flick or swipe your finger upward toward the top bezel of your device.",
-                    "Threshold: Drag upward by at least 48dp and release your finger.",
-                    "Visual Response: The card animates upward with momentum and leaves the screen. If more notifications exist, the next one smoothly slides forward."
+                    "Touch Position: press the notification body or the desired app icon.",
+                    "Hold Duration: keep holding until the haptic confirmation.",
+                    "Release without swiping.",
+                    "Result: Android opens the selected app beside the current app when split screen is supported."
                 ),
-                proTip = "If you release your finger before reaching the swipe threshold, spring physics smoothly restores the card back to center."
+                proTip = "Split-screen availability depends on the selected app and your device ROM."
             )
             2 -> GestureDetailCard(
                 gestureNumber = "Gesture 3 of 5",
-                gestureName = "Hold + Swipe Up",
-                actionBadge = "Clear ALL Notifications",
-                badgeColor = Color(0xFFF59E0B),
-                icon = Icons.Rounded.DeleteSweep,
-                overview = "Clear all active notifications from Smart Island at once in a single fast motion without dismissing cards one by one.",
+                gestureName = "Quick Swipe Up",
+                actionBadge = "Dismiss Notification / Collapse Apps",
+                badgeColor = Color(0xFFEF4444),
+                icon = Icons.Rounded.ArrowUpward,
+                overview = "On a notification, dismiss only the active card. On a dock app, collapse Smart Island without launching anything.",
                 steps = listOf(
-                    "Touch Position: Touch and hold your finger on the expanded island card.",
-                    "Hold Duration: Keep your finger down for 300ms until you feel a distinct haptic vibration pulse.",
-                    "Finger Motion: As soon as you feel the vibration, immediately swipe your finger upward toward the top of the screen and release.",
-                    "Visual Response: All pending notifications in the stack are dismissed simultaneously, and the island collapses cleanly."
+                    "Touch Position: touch the expanded notification card or the desired app icon.",
+                    "Finger Motion: swipe upward toward the top bezel. The app or notification follows your finger while a colored action target appears underneath.",
+                    "Threshold: continue until the haptic confirmation, then release.",
+                    "Result: a notification leaves the stack and the next one appears; an app swipe simply retracts Smart Island."
                 ),
-                proTip = "The haptic vibration confirms that 'Clear All' mode is engaged. Swiping up before the vibration only dismisses the single active notification."
+                proTip = "If you release your finger before reaching the swipe threshold, spring physics smoothly restores the card back to center."
             )
             3 -> GestureDetailCard(
                 gestureNumber = "Gesture 4 of 5",
@@ -177,12 +179,12 @@ fun GesturesSection() {
                 actionBadge = "Open in Floating Window",
                 badgeColor = Color(0xFF10B981),
                 icon = Icons.Rounded.ArrowDownward,
-                overview = "Launch the notification's app directly into a freeform floating window overlay for seamless multitasking.",
+                overview = "Swipe down on either a notification or a dock app to open it in a freeform window.",
                 steps = listOf(
-                    "Touch Position: Touch the expanded notification card.",
+                    "Touch Position: Touch the expanded notification body or the desired dock icon.",
                     "Finger Motion: Drag or swipe downward toward the center of your screen by at least 48dp.",
-                    "Release: Release your finger once the downward drag threshold is reached.",
-                    "Visual Response: SmartIsland triggers a freeform floating window for the target application over your current app."
+                    "Release: release after the haptic confirmation.",
+                    "Visual Response: the card follows the finger, scales subtly and reveals a green window target before Smart Island launches freeform mode."
                 ),
                 proTip = "Freeform floating window mode works best when Shizuku service is running or on Android ROMs with native freeform multi-window enabled."
             )

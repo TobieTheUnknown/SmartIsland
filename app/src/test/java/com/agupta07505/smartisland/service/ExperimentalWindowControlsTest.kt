@@ -1,0 +1,56 @@
+/*
+ * Smart Island (2026)
+ * Copyright Animesh Gupta — github.com/agupta07505
+ * Licensed under the GNU GPL v3 License
+ */
+
+package com.agupta07505.smartisland.service
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ExperimentalWindowControlsTest {
+    private val screenWidth = 1344
+    private val windowWidth = 900
+    private val push = 84
+    private val islandHalfWidth = 450
+
+    @Test
+    fun pushingCenteredWindowAboveScreenTargetsIsland() {
+        assertEquals(
+            ExperimentalWindowControls.MoveTarget.Island,
+            ExperimentalWindowControls.resolveMoveTarget(
+                rawLeft = 222,
+                rawTop = -90,
+                windowWidth = windowWidth,
+                screenWidth = screenWidth,
+                edgePushPx = push,
+                islandHalfWidthPx = islandHalfWidth
+            )
+        )
+    }
+
+    @Test
+    fun pushingWindowPastEitherSideTargetsThatEdge() {
+        assertEquals(
+            ExperimentalWindowControls.MoveTarget.Left,
+            ExperimentalWindowControls.resolveMoveTarget(-90, 200, windowWidth, screenWidth, push, islandHalfWidth)
+        )
+        assertEquals(
+            ExperimentalWindowControls.MoveTarget.Right,
+            ExperimentalWindowControls.resolveMoveTarget(540, 200, windowWidth, screenWidth, push, islandHalfWidth)
+        )
+    }
+
+    @Test
+    fun merelyTouchingScreenEdgeDoesNotParkWindow() {
+        assertEquals(
+            ExperimentalWindowControls.MoveTarget.None,
+            ExperimentalWindowControls.resolveMoveTarget(0, 200, windowWidth, screenWidth, push, islandHalfWidth)
+        )
+        assertEquals(
+            ExperimentalWindowControls.MoveTarget.None,
+            ExperimentalWindowControls.resolveMoveTarget(444, 200, windowWidth, screenWidth, push, islandHalfWidth)
+        )
+    }
+}

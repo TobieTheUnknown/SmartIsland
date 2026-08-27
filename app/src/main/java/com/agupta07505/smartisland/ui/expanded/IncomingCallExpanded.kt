@@ -42,6 +42,7 @@ fun IncomingCallExpanded(
     notification: IslandNotification?,
     bottomPadding: Dp,
     onCollapse: () -> Unit,
+    onActionCompleted: () -> Unit,
     settings: SmartIslandSettings = SmartIslandSettings.Default
 ) {
     val context = LocalContext.current
@@ -83,7 +84,7 @@ fun IncomingCallExpanded(
             icon = Icons.Rounded.Close,
             onClick = { 
                 notification.sendFirstAction(context, "decline", "reject", "hang", "end", "cancel") 
-                onCollapse()
+                if (notification != null) onActionCompleted() else onCollapse()
             }
         )
         if (isRinging) {
@@ -91,8 +92,8 @@ fun IncomingCallExpanded(
                 color = Color(settings.callColor),
                 icon = Icons.Rounded.Call,
                 onClick = { 
-                    notification.sendFirstAction(context, "answer", "accept") 
-                    onCollapse()
+                notification.sendFirstAction(context, "answer", "accept")
+                    if (notification != null) onActionCompleted() else onCollapse()
                 }
             )
         }

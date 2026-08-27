@@ -55,6 +55,7 @@ fun LiveActivityExpanded(
     bottomPadding: Dp,
     onOpenNotification: () -> Unit = {},
     onCollapse: () -> Unit = {},
+    onActionCompleted: () -> Unit = {},
     settings: SmartIslandSettings = SmartIslandSettings.Default
 ) {
     val context = LocalContext.current
@@ -262,10 +263,7 @@ fun LiveActivityExpanded(
                                     } else {
                                         Toast.makeText(context, "Clicked: ${action.title}", Toast.LENGTH_SHORT).show()
                                     }
-                                    val repo = SmartIslandRepositories.notificationRepository(context)
-                                    repo.removeNotification(notification.key)
-                                    repo.sendCommand(com.agupta07505.smartisland.data.SmartIslandCommand.CancelNotification(notification.key))
-                                    onCollapse()
+                                    onActionCompleted()
                                 }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center

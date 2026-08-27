@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.agupta07505.smartisland.data.AppShortcutProvider
+import com.agupta07505.smartisland.data.AppLaunchMode
 import com.agupta07505.smartisland.data.LaunchableApp
 import com.agupta07505.smartisland.model.IslandNotification
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +25,10 @@ import kotlinx.coroutines.withContext
 fun OverlayIsland(
     viewModel: IslandViewModel,
     statusBarHeight: Float,
-    onOpenNotification: (IslandNotification) -> Unit,
-    onLaunchApp: (String) -> Unit,
+    onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
+    onLaunchApp: (String, AppLaunchMode) -> Unit,
     onOpenFloatingWindow: () -> Unit,
+    onOpenControlCenter: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -86,11 +88,12 @@ fun OverlayIsland(
         launcherApps = launcherApps,
         onPageSelected = { index -> viewModel.setSelectedNotificationIndex(index) },
         onOpenNotification = onOpenNotification,
+        onNotificationActionCompleted = { key -> viewModel.completeNotificationAction(key) },
         onLaunchApp = onLaunchApp,
         onToggleExpanded = { viewModel.toggleExpanded() },
         onDismissNotification = { viewModel.dismissCurrentNotification() },
-        onDismissAllNotifications = { viewModel.dismissAllNotifications() },
         onOpenFloatingWindow = onOpenFloatingWindow,
+        onOpenControlCenter = onOpenControlCenter,
         statusBarHeight = statusBarHeight,
         isInputActive = isInputActive,
         onReplyStateChanged = { viewModel.setInputActive(it) },

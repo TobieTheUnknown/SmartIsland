@@ -58,6 +58,7 @@ import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandNotification
 import com.agupta07505.smartisland.ui.WavyMusicSeekBar
+import com.agupta07505.smartisland.ui.LocalContinuousAnimationsEnabled
 import com.agupta07505.smartisland.ui.bounceClick
 import com.agupta07505.smartisland.util.runCatchingLogged
 import kotlin.math.sin
@@ -70,6 +71,7 @@ fun MusicExpanded(
     settings: SmartIslandSettings = SmartIslandSettings.Default
 ) {
     val context = LocalContext.current
+    val allowContinuousAnimations = LocalContinuousAnimationsEnabled.current
     val positionMs = notification?.mediaPositionMs
     val durationMs = notification?.mediaDurationMs
     
@@ -103,8 +105,8 @@ fun MusicExpanded(
         mutableStateOf(getEstimatedPosition(controller, positionMs))
     }
 
-    if (localIsPlaying) {
-        LaunchedEffect(controller, positionMs) {
+    if (localIsPlaying && allowContinuousAnimations) {
+        LaunchedEffect(controller, positionMs, allowContinuousAnimations) {
             while (true) {
                 if (System.currentTimeMillis() - lastSeekTimeMs > 1500L) {
                     livePositionMs = getEstimatedPosition(controller, positionMs)

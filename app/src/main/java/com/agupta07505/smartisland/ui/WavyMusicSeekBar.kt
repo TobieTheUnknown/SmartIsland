@@ -46,10 +46,11 @@ fun WavyMusicSeekBar(
     trackThickness: Dp = 4.dp,
     thumbRadius: Dp = 8.dp
 ) {
+    val allowContinuousAnimations = LocalContinuousAnimationsEnabled.current
     var phase by remember { mutableStateOf(0f) }
 
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+    LaunchedEffect(isPlaying, allowContinuousAnimations) {
+        if (!isPlaying || !allowContinuousAnimations) return@LaunchedEffect
         val startTime = android.os.SystemClock.elapsedRealtime()
         var lastTime = startTime
         while (true) {
@@ -61,7 +62,8 @@ fun WavyMusicSeekBar(
             if (phase > 2f * Math.PI.toFloat()) {
                 phase -= 2f * Math.PI.toFloat()
             }
-            kotlinx.coroutines.delay(16)
+            // This tiny control stays fluid at ~30 fps while avoiding 60 recompositions/second.
+            kotlinx.coroutines.delay(32)
         }
     }
 
@@ -194,4 +196,3 @@ fun WavyMusicSeekBar(
 private val WAVE_FADE_WIDTH = 24.dp
 private const val WAVE_FREQ_1 = 0.04f
 private const val WAVE_FREQ_2 = 0.02f
-

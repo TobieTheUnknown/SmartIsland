@@ -1,0 +1,15 @@
+# Smart Island critical startup and overlay paths.
+Lcom/agupta07505/smartisland/SmartIslandApp;
+Lcom/agupta07505/smartisland/MainActivity;
+Lcom/agupta07505/smartisland/service/SmartIslandOverlayService;
+Lcom/agupta07505/smartisland/service/SmartIslandNotificationListenerService;
+Lcom/agupta07505/smartisland/service/ExperimentalWindowControls;
+Lcom/agupta07505/smartisland/ui/IslandViewModel;
+Lcom/agupta07505/smartisland/ui/OverlayIslandKt;
+Lcom/agupta07505/smartisland/ui/IslandOverlayViewKt;
+Lcom/agupta07505/smartisland/ui/IslandCollapsedContentKt;
+Lcom/agupta07505/smartisland/ui/expanded/IslandExpandedContentKt;
+Lcom/agupta07505/smartisland/data/SmartIslandNotificationRepository;
+Lcom/agupta07505/smartisland/data/SmartIslandSettingsRepository;
+Lcom/agupta07505/smartisland/util/NotificationFilter;
+Lcom/agupta07505/smartisland/util/ShizukuManager;

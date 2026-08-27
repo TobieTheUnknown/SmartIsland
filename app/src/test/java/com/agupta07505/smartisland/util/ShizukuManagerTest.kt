@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShizukuManagerTest {
@@ -39,5 +40,22 @@ class ShizukuManagerTest {
         // Without Shizuku service running, hasPermission should return false safely
         val hasPerm = ShizukuManager.hasPermission()
         assertFalse(hasPerm)
+    }
+
+    @Test
+    fun parseTaskIdSupportsAndroid17UidPrefixAndPrefersFreeform() {
+        val output = """
+            * Task{177b98c #6684 type=standard A=10493:app.revanced.android.youtube U=0 visible=true mode=pinned}
+            * Task{1053640 #6683 type=standard A=10493:app.revanced.android.youtube U=0 visible=false mode=freeform}
+            * Task{464de09 #6682 type=standard A=10493:app.revanced.android.youtube U=0 visible=false mode=freeform}
+        """.trimIndent()
+
+        assertEquals(6683, ShizukuManager.parseTaskId(output, "app.revanced.android.youtube"))
+    }
+
+    @Test
+    fun parseTaskIdSupportsLegacyPackageFormat() {
+        val output = "* Task{abc #42 type=standard A=com.example.notes U=0 visible=true mode=freeform}"
+        assertEquals(42, ShizukuManager.parseTaskId(output, "com.example.notes"))
     }
 }

@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +32,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.agupta07505.smartisland.data.AppShortcutProvider
 import com.agupta07505.smartisland.data.LaunchableApp
+import com.agupta07505.smartisland.data.IslandHomeTab
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
 import com.agupta07505.smartisland.util.safeStartActivity
@@ -60,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppShortcutsSection(
     settings: SmartIslandSettings,
@@ -103,6 +109,12 @@ fun AppShortcutsSection(
                     text = "When there are no active alerts, tapping the island reveals your quick-launch apps grid (up to 8 apps).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                IslandTabOrderSetting(
+                    order = settings.islandTabOrder,
+                    onOrderChanged = { order -> scope.launch { repository.setIslandTabOrder(order) } }
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
@@ -174,8 +186,56 @@ fun AppShortcutsSection(
                         Text("Grant Usage Access Permission", fontWeight = FontWeight.SemiBold)
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                LauncherBehaviorToggle(
+                    title = "Collapse island after launching",
+                    subtitle = "Keeps the island out of the way once an app has been selected.",
+                    checked = settings.collapseIslandAfterAppLaunch,
+                    onCheckedChange = { scope.launch { repository.setCollapseIslandAfterAppLaunch(it) } }
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(
+                        text = "Automatic collapse",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Choose how long the expanded island stays open. Off leaves it open until you close it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        listOf(0 to "Off", 5 to "5 s", 10 to "10 s", 20 to "20 s", 30 to "30 s")
+                            .forEach { (seconds, label) ->
+                                FilterChip(
+                                    selected = settings.autoCollapseDelaySeconds == seconds,
+                                    onClick = { scope.launch { repository.setAutoCollapseDelaySeconds(seconds) } },
+                                    label = { Text(label) }
+                                )
+                            }
+                    }
+                }
+                LauncherBehaviorToggle(
+                    title = "Show notification page pills",
+                    subtitle = "Displays the number of pending notification pages at the bottom of the expanded island.",
+                    checked = settings.showNotificationPagePills,
+                    onCheckedChange = { scope.launch { repository.setShowNotificationPagePills(it) } }
+                )
+                LauncherBehaviorToggle(
+                    title = "Experimental window handles",
+                    subtitle = "Move with the bottom bar and resize from a corner. Push the window beyond the top near Smart Island for background/PiP, or keep pushing beyond a side to park it. The bar confirms PiP, ◀ or ▶. Double-tap it to minimize the controls. Requires Shizuku.",
+                    checked = settings.enableExperimentalWindowControls,
+                    onCheckedChange = { scope.launch { repository.setEnableExperimentalWindowControls(it) } }
+                )
             }
         }
+
+        AndroidWidgetsSettings(settings = settings, repository = repository)
 
         // Card 2: App Selection Grid
         Card(
@@ -287,5 +347,72 @@ fun AppShortcutsSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun IslandTabOrderSetting(
+    order: List<String>,
+    onOrderChanged: (List<String>) -> Unit
+) {
+    val tabs = order.mapNotNull(IslandHomeTab::fromId)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Ordre des onglets", fontWeight = FontWeight.SemiBold)
+        Text(
+            "Réorganise Apps / Notifications, Média et Widgets dans l’Island déployée.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        tabs.forEachIndexed { index, tab ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("${index + 1}. ${tab.label}", modifier = Modifier.weight(1f))
+                TextButton(
+                    enabled = index > 0,
+                    onClick = {
+                        val updated = order.toMutableList()
+                        val item = updated.removeAt(index)
+                        updated.add(index - 1, item)
+                        onOrderChanged(updated)
+                    }
+                ) { Text("↑") }
+                TextButton(
+                    enabled = index < tabs.lastIndex,
+                    onClick = {
+                        val updated = order.toMutableList()
+                        val item = updated.removeAt(index)
+                        updated.add(index + 1, item)
+                        onOrderChanged(updated)
+                    }
+                ) { Text("↓") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherBehaviorToggle(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

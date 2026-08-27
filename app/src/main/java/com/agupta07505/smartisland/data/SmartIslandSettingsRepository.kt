@@ -58,6 +58,16 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val StopwatchColor = longPreferencesKey("stopwatch_color")
         val ShortcutPackages = stringSetPreferencesKey("shortcut_packages")
         val ShowRecentApps = booleanPreferencesKey("show_recent_apps")
+        val PreferWindowedShortcutLaunch = booleanPreferencesKey("prefer_windowed_shortcut_launch")
+        val LongPressShortcutOpensSplitScreen = booleanPreferencesKey("long_press_shortcut_opens_split_screen")
+        val CollapseIslandAfterAppLaunch = booleanPreferencesKey("collapse_island_after_app_launch")
+        val AutoCollapseDelaySeconds = intPreferencesKey("auto_collapse_delay_seconds")
+        val ShowNotificationPagePills = booleanPreferencesKey("show_notification_page_pills")
+        val EnableExperimentalWindowControls = booleanPreferencesKey("enable_experimental_window_controls")
+        val WidgetIds = stringPreferencesKey("widget_ids")
+        val WidgetPages = stringPreferencesKey("widget_pages")
+        val WidgetLayouts = stringPreferencesKey("widget_layouts")
+        val IslandTabOrder = stringPreferencesKey("island_tab_order")
         val WelcomeDialogShown = booleanPreferencesKey("welcome_dialog_shown")
         val ShowOnLockScreen = booleanPreferencesKey("show_on_lock_screen")
         val LockScreenPrivacy = stringPreferencesKey("lock_screen_privacy")
@@ -66,6 +76,9 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val LiveActivitiesEnabled = booleanPreferencesKey("live_activities_enabled")
         val NavigationEnabled = booleanPreferencesKey("navigation_enabled")
         val DisabledNotificationPackages = stringSetPreferencesKey("disabled_notification_packages")
+        val AllowedNotificationPackages = stringSetPreferencesKey("allowed_notification_packages")
+        val UseNotificationAllowlist = booleanPreferencesKey("use_notification_allowlist")
+        val ShowNotificationBlockButton = booleanPreferencesKey("show_notification_block_button")
         val DisabledSoundPackages = stringSetPreferencesKey("disabled_sound_packages")
         val HideWhenIdle = booleanPreferencesKey("hide_when_idle")
         val AutoExpandOnNotification = booleanPreferencesKey("auto_expand_on_notification")
@@ -75,6 +88,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val AllowNetworkChecks = booleanPreferencesKey("allow_network_checks")
         val EnableNotificationHistory = booleanPreferencesKey("enable_notification_history")
         val NotificationHistoryRetentionHours = intPreferencesKey("notification_history_retention_hours")
+        val DeveloperOptionsEnabled = booleanPreferencesKey("developer_options_enabled")
     }
 
     val settings: Flow<SmartIslandSettings> = context.smartIslandDataStore.data
@@ -88,6 +102,42 @@ class SmartIslandSettingsRepository(private val context: Context) {
         }
         .map { prefs ->
             val defaults = SmartIslandSettings.Default
+            val legacyWidgetIds = prefs[Keys.WidgetIds]
+                ?.split(',')
+                ?.mapNotNull { it.toIntOrNull() }
+                ?.filter { it > 0 }
+                ?.distinct()
+                .orEmpty()
+            val widgetPages = prefs[Keys.WidgetPages]
+                ?.split('|')
+                ?.map { page ->
+                    page.split(',').mapNotNull { it.toIntOrNull() }
+                        .filter { it > 0 }
+                        .distinct()
+                        .take(MAX_WIDGETS_PER_PAGE)
+                }
+                ?.filter { it.isNotEmpty() }
+                ?.take(MAX_WIDGET_PAGES)
+                ?.takeIf { it.isNotEmpty() }
+                ?: legacyWidgetIds.map { listOf(it) }
+            val widgetIds = widgetPages.flatten()
+            val widgetLayouts = prefs[Keys.WidgetLayouts]
+                ?.split(',')
+                ?.mapNotNull { entry ->
+                    val id = entry.substringBefore(':').toIntOrNull() ?: return@mapNotNull null
+                    if (id !in widgetIds) return@mapNotNull null
+                    id to WidgetLayoutSpec.decode(entry.substringAfter(':', ""))
+                }
+                ?.toMap()
+                .orEmpty()
+            val storedTabs = prefs[Keys.IslandTabOrder]
+                ?.split(',')
+                ?.filter { IslandHomeTab.fromId(it) != null }
+                ?.distinct()
+                .orEmpty()
+            val islandTabOrder = (storedTabs + IslandHomeTab.defaultOrder)
+                .distinct()
+                .filter { IslandHomeTab.fromId(it) != null }
             SmartIslandSettings(
                 enabled = prefs[Keys.Enabled] ?: defaults.enabled,
                 width = validDimension(
@@ -146,6 +196,23 @@ class SmartIslandSettingsRepository(private val context: Context) {
                     ?.toSet()
                     ?: defaults.shortcutPackages,
                 showRecentApps = prefs[Keys.ShowRecentApps] ?: defaults.showRecentApps,
+                preferWindowedShortcutLaunch = prefs[Keys.PreferWindowedShortcutLaunch]
+                    ?: defaults.preferWindowedShortcutLaunch,
+                longPressShortcutOpensSplitScreen = prefs[Keys.LongPressShortcutOpensSplitScreen]
+                    ?: defaults.longPressShortcutOpensSplitScreen,
+                collapseIslandAfterAppLaunch = prefs[Keys.CollapseIslandAfterAppLaunch]
+                    ?: defaults.collapseIslandAfterAppLaunch,
+                autoCollapseDelaySeconds = prefs[Keys.AutoCollapseDelaySeconds]
+                    ?.takeIf { it in VALID_AUTO_COLLAPSE_DELAYS }
+                    ?: defaults.autoCollapseDelaySeconds,
+                showNotificationPagePills = prefs[Keys.ShowNotificationPagePills]
+                    ?: defaults.showNotificationPagePills,
+                enableExperimentalWindowControls = prefs[Keys.EnableExperimentalWindowControls]
+                    ?: defaults.enableExperimentalWindowControls,
+                widgetIds = widgetIds.ifEmpty { defaults.widgetIds },
+                widgetPages = widgetPages.ifEmpty { defaults.widgetPages },
+                widgetLayouts = widgetLayouts,
+                islandTabOrder = islandTabOrder,
                 welcomeDialogShown = prefs[Keys.WelcomeDialogShown] ?: defaults.welcomeDialogShown,
                 showOnLockScreen = prefs[Keys.ShowOnLockScreen] ?: defaults.showOnLockScreen,
                 lockScreenPrivacy = prefs[Keys.LockScreenPrivacy]
@@ -164,6 +231,15 @@ class SmartIslandSettingsRepository(private val context: Context) {
                     ?.filter { it.isNotBlank() && it.length <= MAX_PACKAGE_NAME_LENGTH }
                     ?.toSet()
                     ?: defaults.disabledNotificationPackages,
+                allowedNotificationPackages = prefs[Keys.AllowedNotificationPackages]
+                    ?.asSequence()
+                    ?.filter { it.isNotBlank() && it.length <= MAX_PACKAGE_NAME_LENGTH }
+                    ?.toSet()
+                    ?: defaults.allowedNotificationPackages,
+                useNotificationAllowlist = prefs[Keys.UseNotificationAllowlist]
+                    ?: defaults.useNotificationAllowlist,
+                showNotificationBlockButton = prefs[Keys.ShowNotificationBlockButton]
+                    ?: defaults.showNotificationBlockButton,
                 disabledSoundPackages = prefs[Keys.DisabledSoundPackages]
                     ?.asSequence()
                     ?.filter { pkg -> pkg.isNotBlank() && pkg.length <= MAX_PACKAGE_NAME_LENGTH }
@@ -176,7 +252,8 @@ class SmartIslandSettingsRepository(private val context: Context) {
                 deviceType = prefs[Keys.DeviceType] ?: defaults.deviceType,
                 allowNetworkChecks = prefs[Keys.AllowNetworkChecks] ?: defaults.allowNetworkChecks,
                 enableNotificationHistory = prefs[Keys.EnableNotificationHistory] ?: defaults.enableNotificationHistory,
-                notificationHistoryRetentionHours = prefs[Keys.NotificationHistoryRetentionHours] ?: defaults.notificationHistoryRetentionHours
+                notificationHistoryRetentionHours = prefs[Keys.NotificationHistoryRetentionHours] ?: defaults.notificationHistoryRetentionHours,
+                developerOptionsEnabled = prefs[Keys.DeveloperOptionsEnabled] ?: defaults.developerOptionsEnabled
             )
         }
 
@@ -292,6 +369,65 @@ class SmartIslandSettingsRepository(private val context: Context) {
     suspend fun setShowRecentApps(value: Boolean) = editSafely {
         it[Keys.ShowRecentApps] = value
     }
+    suspend fun setPreferWindowedShortcutLaunch(value: Boolean) = editSafely {
+        it[Keys.PreferWindowedShortcutLaunch] = value
+    }
+    suspend fun setLongPressShortcutOpensSplitScreen(value: Boolean) = editSafely {
+        it[Keys.LongPressShortcutOpensSplitScreen] = value
+    }
+    suspend fun setCollapseIslandAfterAppLaunch(value: Boolean) = editSafely {
+        it[Keys.CollapseIslandAfterAppLaunch] = value
+    }
+    suspend fun setAutoCollapseDelaySeconds(value: Int) = editSafely {
+        it[Keys.AutoCollapseDelaySeconds] = value.takeIf { seconds ->
+            seconds in VALID_AUTO_COLLAPSE_DELAYS
+        } ?: SmartIslandSettings.Default.autoCollapseDelaySeconds
+    }
+    suspend fun setShowNotificationPagePills(value: Boolean) = editSafely {
+        it[Keys.ShowNotificationPagePills] = value
+    }
+    suspend fun setEnableExperimentalWindowControls(value: Boolean) = editSafely {
+        it[Keys.EnableExperimentalWindowControls] = value
+    }
+    suspend fun setWidgetIds(value: List<Int>) = editSafely {
+        val ids = value.asSequence().filter { id -> id > 0 }.distinct().toList()
+        it[Keys.WidgetIds] = ids.joinToString(",")
+        it[Keys.WidgetPages] = ids.joinToString("|")
+    }
+    suspend fun setWidgetPages(value: List<List<Int>>) = editSafely {
+        val pages = value.asSequence()
+            .map { page -> page.asSequence().filter { id -> id > 0 }.distinct().take(MAX_WIDGETS_PER_PAGE).toList() }
+            .filter { page -> page.isNotEmpty() }
+            .take(MAX_WIDGET_PAGES)
+            .toList()
+        it[Keys.WidgetPages] = pages.joinToString("|") { page -> page.joinToString(",") }
+        it[Keys.WidgetIds] = pages.flatten().distinct().joinToString(",")
+        val retainedIds = pages.flatten().toSet()
+        it[Keys.WidgetLayouts] = it[Keys.WidgetLayouts]
+            ?.split(',')
+            ?.filter { entry -> entry.substringBefore(':').toIntOrNull() in retainedIds }
+            ?.joinToString(",")
+            .orEmpty()
+    }
+    suspend fun setWidgetLayout(id: Int, value: WidgetLayoutSpec) = editSafely { prefs ->
+        if (id <= 0) return@editSafely
+        val layouts = prefs[Keys.WidgetLayouts]
+            ?.split(',')
+            ?.mapNotNull { entry ->
+                entry.substringBefore(':').toIntOrNull()?.let { widgetId -> widgetId to entry.substringAfter(':', "") }
+            }
+            ?.toMap()
+            ?.toMutableMap()
+            ?: mutableMapOf()
+        layouts[id] = value.encode()
+        prefs[Keys.WidgetLayouts] = layouts.entries.joinToString(",") { (widgetId, spec) -> "$widgetId:$spec" }
+    }
+    suspend fun setIslandTabOrder(value: List<String>) = editSafely {
+        val order = (value + IslandHomeTab.defaultOrder)
+            .distinct()
+            .filter { id -> IslandHomeTab.fromId(id) != null }
+        it[Keys.IslandTabOrder] = order.joinToString(",")
+    }
     suspend fun setWelcomeDialogShown(value: Boolean) = editSafely {
         it[Keys.WelcomeDialogShown] = value
     }
@@ -329,6 +465,18 @@ class SmartIslandSettingsRepository(private val context: Context) {
             .filter { pkg -> pkg.isNotBlank() && pkg.length <= MAX_PACKAGE_NAME_LENGTH }
             .toSet()
     }
+    suspend fun setAllowedNotificationPackages(value: Set<String>) = editSafely {
+        it[Keys.AllowedNotificationPackages] = value
+            .asSequence()
+            .filter { pkg -> pkg.isNotBlank() && pkg.length <= MAX_PACKAGE_NAME_LENGTH }
+            .toSet()
+    }
+    suspend fun setUseNotificationAllowlist(value: Boolean) = editSafely {
+        it[Keys.UseNotificationAllowlist] = value
+    }
+    suspend fun setShowNotificationBlockButton(value: Boolean) = editSafely {
+        it[Keys.ShowNotificationBlockButton] = value
+    }
     suspend fun setDisabledSoundPackages(value: Set<String>) = editSafely {
         it[Keys.DisabledSoundPackages] = value
             .asSequence()
@@ -349,6 +497,9 @@ class SmartIslandSettingsRepository(private val context: Context) {
     }
     suspend fun setNotificationHistoryRetentionHours(value: Int) = editSafely {
         it[Keys.NotificationHistoryRetentionHours] = value
+    }
+    suspend fun setDeveloperOptionsEnabled(value: Boolean) = editSafely {
+        it[Keys.DeveloperOptionsEnabled] = value
     }
 
     suspend fun resetPosition() = editSafely {
@@ -382,10 +533,13 @@ class SmartIslandSettingsRepository(private val context: Context) {
     private companion object {
         const val TAG = "SmartIslandSettings"
         const val MAX_SHORTCUTS = 8
+        const val MAX_WIDGETS_PER_PAGE = 3
+        const val MAX_WIDGET_PAGES = 12
         const val MAX_PACKAGE_NAME_LENGTH = 255
         const val MIN_ARGB_COLOR = 0x01000000L
         const val MAX_ARGB_COLOR = 0xFFFFFFFFL
         const val ALPHA_SHIFT = 24
         val VALID_LOCK_SCREEN_PRIVACY_VALUES = setOf("AppIconOnly", "FullContent")
+        val VALID_AUTO_COLLAPSE_DELAYS = setOf(0, 5, 10, 20, 30)
     }
 }

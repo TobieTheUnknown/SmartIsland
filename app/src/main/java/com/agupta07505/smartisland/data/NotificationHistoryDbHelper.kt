@@ -27,7 +27,7 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
     companion object {
         private const val TAG = "NotificationHistoryDb"
         private const val DATABASE_NAME = "smart_island_notification_history.db"
-        private const val DATABASE_VERSION = 1
+        private const val DATABASE_VERSION = 3
 
         const val TABLE_HISTORY = "notification_history"
         const val COL_ID = "_id"
@@ -72,11 +72,49 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Future database migrations
+        if (oldVersion < 2) {
+            // Media notifications update many times per minute with the same key. Older
+            // builds inserted every playback update; retain only the newest historical row.
+            db.execSQL(
+                """
+                DELETE FROM $TABLE_HISTORY
+                WHERE $COL_MODE = 'Music'
+                  AND $COL_ID NOT IN (
+                    SELECT MAX($COL_ID) FROM $TABLE_HISTORY
+                    WHERE $COL_MODE = 'Music'
+                    GROUP BY $COL_NOTIF_KEY
+                  )
+                """.trimIndent()
+            )
+        }
+        if (oldVersion < 3) {
+            // A media app may rotate notification keys between playback sessions. Keep one
+            // representative history row per app instead of showing the player repeatedly.
+            db.execSQL(
+                """
+                DELETE FROM $TABLE_HISTORY
+                WHERE $COL_MODE = 'Music'
+                  AND $COL_ID NOT IN (
+                    SELECT MAX($COL_ID) FROM $TABLE_HISTORY
+                    WHERE $COL_MODE = 'Music'
+                    GROUP BY $COL_PACKAGE
+                  )
+                """.trimIndent()
+            )
+        }
     }
 
     fun insertEntry(entry: NotificationHistoryEntry): Long {
         return runCatchingLogged(TAG, "Failed to insert notification history entry") {
+            if (entry.mode == "Music") {
+                // Playback updates and restarted sessions should refresh one media-history slot,
+                // not grow the log indefinitely with visually identical player cards.
+                writableDatabase.delete(
+                    TABLE_HISTORY,
+                    "$COL_MODE = ? AND $COL_PACKAGE = ?",
+                    arrayOf("Music", entry.packageName)
+                )
+            }
             val values = ContentValues().apply {
                 put(COL_NOTIF_KEY, entry.notificationKey)
                 put(COL_PACKAGE, entry.packageName)

@@ -491,6 +491,7 @@ private fun AudioVisualizer(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val allowContinuousAnimations = LocalContinuousAnimationsEnabled.current
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -501,7 +502,7 @@ private fun AudioVisualizer(
         val heights = listOf(0.3f to 0.9f, 0.5f to 1.0f, 0.2f to 0.7f)
         
         heights.forEachIndexed { index, (min, max) ->
-            val heightFraction by if (isPlaying) {
+            val heightFraction by if (isPlaying && allowContinuousAnimations) {
                 infiniteTransition.animateFloat(
                     initialValue = min,
                     targetValue = max,

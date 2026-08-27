@@ -57,6 +57,7 @@ fun NavigationExpanded(
     bottomPadding: Dp,
     onOpenNotification: () -> Unit = {},
     onCollapse: () -> Unit = {},
+    onActionCompleted: () -> Unit = {},
     settings: SmartIslandSettings = SmartIslandSettings.Default
 ) {
     val context = LocalContext.current
@@ -248,15 +249,17 @@ fun NavigationExpanded(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(Color(0xFFE2E8F0))
                                 .bounceClick {
-                                    if (action.pendingIntent != null) {
-                                        runCatching { action.pendingIntent.send() }
+                                    val didSend = if (action.pendingIntent != null) {
+                                        sendIntentWithOptions(context, action.pendingIntent)
                                     } else {
                                         Toast.makeText(context, "Clicked: ${action.title}", Toast.LENGTH_SHORT).show()
+                                        false
                                     }
-                                    val repo = SmartIslandRepositories.notificationRepository(context)
-                                    repo.removeNotification(notification.key)
-                                    repo.sendCommand(com.agupta07505.smartisland.data.SmartIslandCommand.CancelNotification(notification.key))
-                                    onCollapse()
+                                    if (didSend) {
+                                        onActionCompleted()
+                                    } else if (action.pendingIntent != null) {
+                                        Toast.makeText(context, "Action unavailable for this app", Toast.LENGTH_SHORT).show()
+                                    }
                                 }
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center

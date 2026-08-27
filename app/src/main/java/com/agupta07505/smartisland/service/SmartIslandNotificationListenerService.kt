@@ -51,6 +51,8 @@ import javax.inject.Inject
 class SmartIslandNotificationListenerService : NotificationListenerService() {
     // Keys we have canceled ourselves to make island-only. Keeps island copy alive.
     private val suppressedKeys = ConcurrentHashMap<String, Long>()
+    /** A stopped player the user dismissed stays local-hidden until it genuinely plays again. */
+    private val dismissedStoppedMediaPackages = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var currentSettings = SmartIslandSettings.Default
     private val coroutineExceptionHandler = CoroutineExceptionHandler { _, error ->
         android.util.Log.e(TAG, "Unhandled notification-listener coroutine failure", error)
@@ -66,6 +68,11 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
 
     override fun onCreate() {
         super.onCreate()
+        dismissedStoppedMediaPackages.addAll(
+            getSharedPreferences(MEDIA_DISMISS_PREFS, MODE_PRIVATE)
+                .getStringSet(MEDIA_DISMISS_PACKAGES_KEY, emptySet())
+                .orEmpty()
+        )
         serviceScope.launch {
             runSuspendCatchingLogged(TAG, "Settings collector failed") {
                 repository.settings.collect { settings ->
@@ -127,31 +134,15 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         val notification = sbn.notification
 
         // ── Group summary handling ────────────────────────────────────────────────────────────
-        // Apps like WhatsApp post two kinds of notifications per conversation:
-        //   1. Child notifications  (individual messages) — these are cancelled via the block below
-        //   2. A group SUMMARY notification (FLAG_GROUP_SUMMARY) — this is what causes WhatsApp to
-        //      still appear in the system shade even after all children have been cancelled.
-        //
-        // `shouldSuppressFromIsland` correctly returns true for group summaries (so they're never
-        // added to the island), but that also prevents the cancellation block below from running,
-        // leaving the summary untouched in the system shade.
-        //
-        // Fix: intercept group summaries for third-party apps and cancel them from the system shade
-        // immediately, BEFORE falling through to the normal island-or-ignore logic.
+        // Group summaries are metadata rather than cards. Never cancel one directly: on recent
+        // Android versions (notably Gmail on Android 17), doing so can cascade to every child.
         val isGroupSummary = (notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) != 0
         if (isGroupSummary) {
-            if (currentSettings.enabled &&
-                currentSettings.hideFromNotificationShade &&
-                sbn.packageName !in currentSettings.disabledNotificationPackages &&
-                com.agupta07505.smartisland.util.NotificationFilter.isThirdPartyApp(
-                    sbn.packageName,
-                    packageManager
-                )
-            ) {
-                android.util.Log.d(TAG, "Cancelling group summary from system shade: ${sbn.key} pkg=${sbn.packageName}")
-                suppressSystemNotification(sbn.key) // adds to suppressedKeys + cancels with retry
-            }
-            // Group summaries are never added to the island — stop processing here.
+            // Never cancel a group summary directly. On Android 17, cancelling Gmail's
+            // summary can cascade to its child message notifications, making the island
+            // briefly expand and then lose the actual mail card. Children are handled and
+            // suppressed individually; the empty summary normally disappears on its own.
+            android.util.Log.d(TAG, "Ignoring group summary without cancelling children: ${sbn.key} pkg=${sbn.packageName}")
             pendingRemovals.remove(sbn.key)?.cancel()
             return@runCatchingLogged
         }
@@ -170,7 +161,9 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                     currentSettings.liveActivitiesEnabled,
                     currentSettings.navigationEnabled,
                     currentSettings.disabledNotificationPackages,
-                    currentSettings.deviceType
+                    currentSettings.deviceType,
+                    currentSettings.allowedNotificationPackages,
+                    currentSettings.useNotificationAllowlist
                 )
             ) {
                 val modeQuick = notification.toIslandMode(
@@ -223,18 +216,15 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 delay(350L)
                 if (sbn.packageName == packageName) return@runSuspendCatchingLogged
 
-                val now = SystemClock.elapsedRealtime()
-                val lastSuppressedTime = suppressedKeys[sbn.key] ?: 0L
-                val isRecentInitialSuppression = (now - lastSuppressedTime) < INITIAL_SUPPRESSION_WINDOW_MS
-
-                if (reason == REASON_LISTENER_CANCEL && isRecentInitialSuppression) {
-                    // Smart Island just suppressed this notification from system shade < 1.5s ago.
-                    // Keep the island copy alive during initial suppression.
-                    android.util.Log.d(TAG, "Recent listener-cancel (<1.5s), keeping island: ${sbn.key}")
+                if (reason == REASON_LISTENER_CANCEL && isSuppressed(sbn.key)) {
+                    // It was cancelled by this listener to keep it out of the system shade.
+                    // Explicit user actions clear the suppression marker before cancelling,
+                    // so an intentionally dismissed card still disappears immediately.
+                    android.util.Log.d(TAG, "Listener-cancel for suppressed key, keeping island: ${sbn.key}")
                     return@runSuspendCatchingLogged
                 }
 
-                // Removed by posting app, user, framework timeout, or after initial suppression window.
+                // Removed by posting app, user, or framework timeout.
                 android.util.Log.d(TAG, "Genuinely removed, cleaning up: ${sbn.key}")
                 clearSuppressed(sbn.key)
                 notificationRepository.removeNotification(sbn.key)
@@ -377,6 +367,16 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         }
 
         val mediaInfo = if (mode == IslandMode.Music) findMediaInfo(notification, sbn.packageName) else null
+        if (mode == IslandMode.Music) {
+            if (mediaInfo?.isPlaying == true) {
+                clearDismissedStoppedMediaPackage(sbn.packageName)
+            } else if (sbn.packageName in dismissedStoppedMediaPackages) {
+                // Leave the paused system player alone, but never let this stale card reopen
+                // Smart Island before the user starts actual playback again.
+                notificationRepository.removeNotification(sbn.key)
+                return
+            }
+        }
         val appName = runCatchingLogged(TAG, "GetApplicationInfo failed") {
             val appInfo = packageManager.getApplicationInfo(sbn.packageName, 0)
             packageManager.getApplicationLabel(appInfo).toString()
@@ -474,7 +474,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
             autoExpand = shouldIslandOnly && settings.autoExpandOnNotification
         )
 
-        if (settings.enableNotificationHistory) {
+        if (settings.enableNotificationHistory && isNewNotif) {
             serviceScope.launch {
                 runSuspendCatchingLogged(TAG, "Failed to record notification history") {
                     historyRepository.saveEntry(
@@ -565,7 +565,9 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
             currentSettings.liveActivitiesEnabled,
             currentSettings.navigationEnabled,
             currentSettings.disabledNotificationPackages,
-            currentSettings.deviceType
+            currentSettings.deviceType,
+            currentSettings.allowedNotificationPackages,
+            currentSettings.useNotificationAllowlist
         )
     }
 
@@ -650,9 +652,47 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
 
     private fun forceCancelNotification(key: String) {
         // This is an explicit user action, so the island copy must disappear as well.
+        val activeSbn = runCatchingLogged(TAG, "Lookup notification before explicit cancel failed") {
+            activeNotifications.find { it.key == key }
+        }
+        if (activeSbn != null) {
+            val mode = activeSbn.notification.toIslandMode(
+                activeSbn,
+                currentSettings.liveActivitiesEnabled,
+                currentSettings.navigationEnabled,
+                currentSettings.deviceType
+            )
+            if (mode == IslandMode.Music &&
+                findMediaInfo(activeSbn.notification, activeSbn.packageName)?.isPlaying != true
+            ) {
+                // Cancelling a paused foreground player can tear down its media session on some
+                // apps. Hide only the Island copy; playback clears this choice automatically.
+                markDismissedStoppedMediaPackage(activeSbn.packageName)
+                notificationRepository.removeNotification(key)
+                return
+            }
+        }
         clearSuppressed(key)
         runCatchingLogged(TAG, "forceCancel failed") { cancelNotification(key) }
         notificationRepository.removeNotification(key)
+    }
+
+    private fun markDismissedStoppedMediaPackage(packageName: String) {
+        dismissedStoppedMediaPackages += packageName
+        persistDismissedStoppedMediaPackages()
+    }
+
+    private fun clearDismissedStoppedMediaPackage(packageName: String) {
+        if (dismissedStoppedMediaPackages.remove(packageName)) {
+            persistDismissedStoppedMediaPackages()
+        }
+    }
+
+    private fun persistDismissedStoppedMediaPackages() {
+        getSharedPreferences(MEDIA_DISMISS_PREFS, MODE_PRIVATE)
+            .edit()
+            .putStringSet(MEDIA_DISMISS_PACKAGES_KEY, dismissedStoppedMediaPackages.toSet())
+            .apply()
     }
 
     private fun playNotificationSound(packageName: String) {
@@ -812,6 +852,8 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
             private set
 
         private const val TAG = "SmartIslandNotificationListener"
+        private const val MEDIA_DISMISS_PREFS = "dismissed_stopped_media"
+        private const val MEDIA_DISMISS_PACKAGES_KEY = "packages"
         private const val ICON_BITMAP_SIZE = 96
         private const val LARGE_ICON_BITMAP_SIZE = 128
         private const val MAX_SUPPRESSED_KEYS = 100

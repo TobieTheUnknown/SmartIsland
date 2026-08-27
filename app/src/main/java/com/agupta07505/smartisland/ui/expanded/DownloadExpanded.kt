@@ -54,6 +54,7 @@ fun DownloadExpanded(
     bottomPadding: Dp,
     onOpenNotification: () -> Unit,
     onCollapse: () -> Unit,
+    onActionCompleted: () -> Unit,
     settings: SmartIslandSettings = SmartIslandSettings.Default
 ) {
     val context = LocalContext.current
@@ -261,15 +262,13 @@ fun DownloadExpanded(
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFFE2E8F0))
                             .bounceClick {
-                                if (action.pendingIntent != null) {
+                                val didSend = if (action.pendingIntent != null) {
                                     triggerAction(context, notification.packageName, action.pendingIntent, action.title, notification.contentIntent)
                                 } else {
                                     Toast.makeText(context, "Clicked: ${action.title}", Toast.LENGTH_SHORT).show()
+                                    false
                                 }
-                                val repo = SmartIslandRepositories.notificationRepository(context)
-                                repo.removeNotification(notification.key)
-                                repo.sendCommand(SmartIslandCommand.CancelNotification(notification.key))
-                                onCollapse()
+                                if (didSend) onActionCompleted()
                             }
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center

@@ -23,7 +23,7 @@ fun IslandNotification?.sendFirstAction(context: Context, vararg keywords: Strin
         keywords.any { keyword -> act.title.contains(keyword, ignoreCase = true) }
     } ?: return
     if (action.pendingIntent != null) {
-        triggerAction(context, this.packageName, action.pendingIntent, action.title, this.contentIntent)
+        if (!triggerAction(context, this.packageName, action.pendingIntent, action.title, this.contentIntent)) return
         val notificationRepository = SmartIslandRepositories.notificationRepository(context)
         notificationRepository.resetTimer()
         if (this.mode == IslandMode.Music) {
@@ -45,22 +45,22 @@ fun formatDuration(valueMs: Long?): String {
     return "%d:%02d".format(minutes, seconds)
 }
 
-fun triggerAction(context: Context, packageName: String, actionIntent: PendingIntent?, actionTitle: String, contentIntent: PendingIntent?) {
+fun triggerAction(context: Context, packageName: String, actionIntent: PendingIntent?, actionTitle: String, contentIntent: PendingIntent?): Boolean {
     android.util.Log.d("ExpandedActions", "triggerAction: actionTitle=$actionTitle, hasActionIntent=${actionIntent != null}, hasContentIntent=${contentIntent != null}")
-    if (actionIntent == null) return
+    if (actionIntent == null) return false
 
     // If it is a Reply action, since typing inside the overlay window is blocked by focus rules,
     // trigger the main notification's content intent to open the target chat directly!
     if (actionTitle.contains("reply", ignoreCase = true) && contentIntent != null) {
         android.util.Log.d("ExpandedActions", "triggerAction: Firing contentIntent (reply fallback)")
-        sendIntentWithOptions(context, contentIntent)
+        return sendIntentWithOptions(context, contentIntent)
     } else {
         android.util.Log.d("ExpandedActions", "triggerAction: Firing actionIntent")
-        sendIntentWithOptions(context, actionIntent)
+        return sendIntentWithOptions(context, actionIntent)
     }
 }
 
-fun sendIntentWithOptions(context: Context, pendingIntent: PendingIntent) {
+fun sendIntentWithOptions(context: Context, pendingIntent: PendingIntent): Boolean {
     android.util.Log.d("ExpandedActions", "sendIntentWithOptions: sending pendingIntent=$pendingIntent")
     var sent = false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && pendingIntent.isActivity) {
@@ -87,4 +87,5 @@ fun sendIntentWithOptions(context: Context, pendingIntent: PendingIntent) {
             }
         }
     }
+    return sent
 }

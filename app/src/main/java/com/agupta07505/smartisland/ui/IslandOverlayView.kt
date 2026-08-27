@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.agupta07505.smartisland.data.SmartIslandSettings
+import com.agupta07505.smartisland.data.AppLaunchMode
+import com.agupta07505.smartisland.data.IslandHomeTab
 import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandMode
 import com.agupta07505.smartisland.model.IslandNotification
@@ -72,6 +75,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -87,28 +92,30 @@ fun IslandOverlayView(
     selectedIndex: Int,
     launcherApps: List<LaunchableApp>?,
     onPageSelected: (Int) -> Unit,
-    onOpenNotification: (IslandNotification) -> Unit,
-    onLaunchApp: (String) -> Unit,
+    onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
+    onNotificationActionCompleted: (String) -> Unit,
+    onLaunchApp: (String, AppLaunchMode) -> Unit,
     onToggleExpanded: () -> Unit,
     onDismissNotification: () -> Unit,
     onOpenFloatingWindow: () -> Unit,
+    onOpenControlCenter: () -> Unit,
     statusBarHeight: Float,
     modifier: Modifier = Modifier,
     isInputActive: Boolean = false,
-    onReplyStateChanged: (Boolean) -> Unit = {},
-    onDismissAllNotifications: () -> Unit = {}
+    onReplyStateChanged: (Boolean) -> Unit = {}
 ) {
     // Fix #1: rememberUpdatedState ensures the lambda is always fresh
     // even though pointerInput(Unit) never restarts its coroutine
     val currentOnToggle by rememberUpdatedState(onToggleExpanded)
     val currentOnDismiss by rememberUpdatedState(onDismissNotification)
-    val currentOnDismissAll by rememberUpdatedState(onDismissAllNotifications)
     val currentOnOpenFloatingWindow by rememberUpdatedState(onOpenFloatingWindow)
+    val currentOnOpenControlCenter by rememberUpdatedState(onOpenControlCenter)
     val currentExpanded by rememberUpdatedState(expanded)
     val haptic = LocalHapticFeedback.current
 
     val scope = rememberCoroutineScope()
     var dragOffset by remember { mutableStateOf(0f) }
+    var gestureThresholdArmed by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val displayMetrics = context.resources.displayMetrics
@@ -117,6 +124,8 @@ fun IslandOverlayView(
     val screenCenter = screenWidth / 2f
     val expandedWidth = ((displayMetrics.widthPixels / displayMetrics.density) * EXPANDED_WIDTH_RATIO).dp
     val transition = updateTransition(targetState = expanded, label = "islandTransition")
+    val verticalGestureProgress = (abs(dragOffset) / (SWIPE_THRESHOLD_DP * displayMetrics.density))
+        .coerceIn(0f, 1f)
 
     val sizeSpec = spring<androidx.compose.ui.unit.Dp>(
         dampingRatio = 0.6f,
@@ -217,6 +226,22 @@ fun IslandOverlayView(
     val safeIndex = selectedIndex.coerceIn(0, (notifications.size - 1).coerceAtLeast(0))
     val activeNotification = notifications.getOrNull(safeIndex)
     val activeMode = activeNotification?.mode ?: IslandMode.Empty
+    var expandedHomeTab by remember { mutableStateOf(IslandHomeTab.Home.id) }
+    var expandedAppsPageVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            expandedHomeTab = if (activeMode == IslandMode.Music) {
+                IslandHomeTab.Media.id
+            } else {
+                IslandHomeTab.Home.id
+            }
+        }
+    }
+    LaunchedEffect(expanded, selectedIndex) {
+        if (expanded && activeMode == IslandMode.Music) {
+            expandedHomeTab = IslandHomeTab.Media.id
+        }
+    }
 
     // Tactile spring scale bounce animation when switching active items between pill and circle
     val switchScaleAnim = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -325,6 +350,39 @@ fun IslandOverlayView(
         contentAlignment = Alignment.TopCenter
     ) {
 
+        if (currentExpanded && verticalGestureProgress > 0f) {
+            val actionColor = if (dragOffset < 0f) Color(0xFFEF4444) else Color(0xFF10B981)
+            Box(
+                modifier = Modifier
+                    .width(safeWidth)
+                    .height(safeHeight)
+                    .graphicsLayer {
+                        translationX = animatedXOffset.toPx()
+                        translationY = yOffset.toPx()
+                        alpha = verticalGestureProgress
+                        scaleX = 0.88f + verticalGestureProgress * 0.12f
+                        scaleY = scaleX
+                    }
+                    .clip(RoundedCornerShape(safeRadius))
+                    .background(actionColor.copy(alpha = 0.30f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (dragOffset < 0f) {
+                        Icons.Rounded.ArrowUpward
+                    } else {
+                        Icons.AutoMirrored.Rounded.OpenInNew
+                    },
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.62f + verticalGestureProgress * 0.38f),
+                    modifier = Modifier
+                        .size((24 + verticalGestureProgress * 10).dp)
+                        .background(actionColor.copy(alpha = 0.82f), CircleShape)
+                        .padding(5.dp)
+                )
+            }
+        }
+
         // Invisible touch target over the pill location when idle-hiding, so tapping the camera cutout opens shortcuts
         if (isIdleHiding && !currentExpanded) {
             Box(
@@ -335,9 +393,10 @@ fun IslandOverlayView(
                         translationX = collapsedMainOffset.toPx()
                     }
                     .pointerInput(Unit) {
-                        detectTapGestures {
-                            currentOnToggle()
-                        }
+                        detectTapGestures(
+                            onTap = { currentOnToggle() },
+                            onLongPress = { currentOnOpenControlCenter() }
+                        )
                     }
             )
         }
@@ -350,8 +409,9 @@ fun IslandOverlayView(
                 .graphicsLayer {
                     translationX = animatedXOffset.toPx()
                     translationY = yOffset.toPx() + dragOffset
-                    scaleX = switchScaleAnim.value
-                    scaleY = switchScaleAnim.value
+                    scaleX = switchScaleAnim.value * (1f - verticalGestureProgress * 0.035f)
+                    scaleY = switchScaleAnim.value * (1f - verticalGestureProgress * 0.035f)
+                    alpha = 1f - verticalGestureProgress * 0.14f
                 }
                 .then(
                     if (settings.enableShadow && !isIdleHiding) {
@@ -366,14 +426,24 @@ fun IslandOverlayView(
                 )
                 .clip(RoundedCornerShape(safeRadius))
                 .background(Color.Black)
-                .pointerInput(displayMetrics.density, isInputActive) {
+                .pointerInput(displayMetrics.density, isInputActive, expanded, notifications.isEmpty(), expandedHomeTab, expandedAppsPageVisible) {
                     if (isInputActive) return@pointerInput
+                    // With an empty notification stack the expanded content is the app dock.
+                    // Its icons own tap/hold/swipe gestures; the island-level detector must
+                    // stay passive or it consumes swipe-down before the icon can launch.
+                    if (expanded && (
+                            notifications.isEmpty() ||
+                                expandedHomeTab != IslandHomeTab.Home.id ||
+                                expandedAppsPageVisible
+                        )
+                    ) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val pressTimeMs = System.currentTimeMillis()
                         var isHoldRegistered = false
                         var dragAccumulator = 0f
                         var isDragging = false
+                        var gestureCommitted = false
 
                         val holdJob = scope.launch {
                             kotlinx.coroutines.delay(HOLD_GESTURE_THRESHOLD_MS)
@@ -396,21 +466,40 @@ fun IslandOverlayView(
 
                                 if (currentExpanded) {
                                     if (isDragging && dragOffset < swipeUpThreshold) {
-                                        if (isHoldRegistered || totalElapsedMs >= HOLD_GESTURE_THRESHOLD_MS) {
-                                            currentOnDismissAll()
-                                        } else {
+                                        gestureCommitted = true
+                                        val start = dragOffset
+                                        scope.launch {
+                                            androidx.compose.animation.core.Animatable(start).animateTo(
+                                                -DRAG_EXIT_OFFSET_DP * displayMetrics.density,
+                                                tween(150, easing = FastOutSlowInEasing)
+                                            ) { dragOffset = value }
                                             currentOnDismiss()
+                                            dragOffset = 0f
                                         }
                                     } else if (isDragging && dragOffset > swipeDownThreshold) {
-                                        currentOnOpenFloatingWindow()
+                                        gestureCommitted = true
+                                        val start = dragOffset
+                                        scope.launch {
+                                            androidx.compose.animation.core.Animatable(start).animateTo(
+                                                DRAG_EXIT_OFFSET_DP * displayMetrics.density,
+                                                tween(150, easing = FastOutSlowInEasing)
+                                            ) { dragOffset = value }
+                                            currentOnOpenFloatingWindow()
+                                            dragOffset = 0f
+                                        }
                                     } else if (!isDragging || abs(dragOffset) < 10f) {
                                         SmartIslandRepositories.notificationRepository(context).resetTimer()
                                     }
                                 } else {
                                     if (!isDragging || abs(dragOffset) < 10f) {
-                                        currentOnToggle()
+                                        if (isHoldRegistered || totalElapsedMs >= HOLD_GESTURE_THRESHOLD_MS) {
+                                            currentOnOpenControlCenter()
+                                        } else {
+                                            currentOnToggle()
+                                        }
                                     }
                                 }
+                                gestureThresholdArmed = false
                                 break
                             } else if (change.isConsumed) {
                                 holdJob.cancel()
@@ -418,6 +507,10 @@ fun IslandOverlayView(
                             } else {
                                 val dragAmount = change.positionChange().y
                                 if (abs(dragAmount) > 0.5f) {
+                                    // Once the finger moves, this is a swipe—not a long press.
+                                    // Never let a naturally slow upward swipe become "clear all".
+                                    holdJob.cancel()
+                                    isHoldRegistered = false
                                     isDragging = true
                                     if (currentExpanded) {
                                         change.consume()
@@ -426,13 +519,19 @@ fun IslandOverlayView(
                                             -DRAG_MAX_OFFSET_DP * displayMetrics.density,
                                             DRAG_MAX_OFFSET_DP * displayMetrics.density
                                         )
+                                        val crossedThreshold = abs(dragOffset) >= SWIPE_THRESHOLD_DP * displayMetrics.density
+                                        if (crossedThreshold && !gestureThresholdArmed) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        gestureThresholdArmed = crossedThreshold
                                     }
                                 }
                             }
                         }
 
                         holdJob.cancel()
-                        if (dragOffset != 0f) {
+                        gestureThresholdArmed = false
+                        if (dragOffset != 0f && !gestureCommitted) {
                             scope.launch {
                                 androidx.compose.animation.core.Animatable(dragOffset).animateTo(
                                     targetValue = 0f,
@@ -490,6 +589,7 @@ fun IslandOverlayView(
                         selectedIndex = selectedIndex,
                         onPageSelected = onPageSelected,
                         onOpenNotification = onOpenNotification,
+                        onNotificationActionCompleted = onNotificationActionCompleted,
                         onLaunchApp = onLaunchApp,
                         onCollapse = onToggleExpanded,
                         statusBarHeight = statusBarHeight.dp,
@@ -498,6 +598,9 @@ fun IslandOverlayView(
                         // minimum on compact call or battery content.
                         onHeightMeasured = { expandedHeight = it },
                         settings = settings,
+                        homeTab = expandedHomeTab,
+                        onHomeTabChanged = { expandedHomeTab = it },
+                        onAppsPageVisibilityChanged = { expandedAppsPageVisible = it },
                         onReplyStateChanged = onReplyStateChanged
                     )
                 }
@@ -726,6 +829,7 @@ private fun SecondaryBubbleContent(
 private const val EXPANDED_WIDTH_RATIO = 0.95f
 private const val SWIPE_THRESHOLD_DP = 35f
 private const val DRAG_MAX_OFFSET_DP = 100f
+private const val DRAG_EXIT_OFFSET_DP = 132f
 private const val COMPACT_INDICATOR_GAP_DP = 8f
 private const val HOLD_GESTURE_THRESHOLD_MS = 300L
 

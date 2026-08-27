@@ -129,6 +129,17 @@ class IslandViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            runSuspendCatchingLogged(TAG, "Auto-collapse setting collector failed") {
+                var previousDelay = settings.value.autoCollapseDelaySeconds
+                settings.collect { currentSettings ->
+                    if (currentSettings.autoCollapseDelaySeconds != previousDelay) {
+                        previousDelay = currentSettings.autoCollapseDelaySeconds
+                        if (expanded.value) startAutoCollapseTimer()
+                    }
+                }
+            }
+        }
     }
 
     fun expand() {
@@ -158,8 +169,13 @@ class IslandViewModel(
     private fun startAutoCollapseTimer() {
         autoCollapseJob?.cancel()
         if (isInputActive.value) return
+        val delaySeconds = settings.value.autoCollapseDelaySeconds
+        if (delaySeconds <= 0) {
+            autoCollapseJob = null
+            return
+        }
         autoCollapseJob = viewModelScope.launch {
-            delay(AUTO_COLLAPSE_DELAY_MS)
+            delay(delaySeconds * 1000L)
             collapse()
         }
     }
@@ -188,25 +204,38 @@ class IslandViewModel(
         val index = selectedIndex.value
         if (index in list.indices) {
             val notification = list[index]
+            val hasNextNotification = list.size > 1
+            if (hasNextNotification && index == list.lastIndex) {
+                selectedIndex.value = index - 1
+            }
             notificationRepo.removeNotification(notification.key)
             notificationRepo.sendCommand(SmartIslandCommand.CancelNotification(notification.key))
+            if (hasNextNotification) {
+                resetAutoCollapseTimer()
+                return
+            }
         }
         collapse()
     }
 
-    fun dismissAllNotifications() {
+    fun completeNotificationAction(key: String) {
         val list = visibleNotifications.value
-        for (notification in list) {
-            notificationRepo.sendCommand(SmartIslandCommand.CancelNotification(notification.key))
+        val removedIndex = list.indexOfFirst { it.key == key }
+        val hasNextNotification = list.any { it.key != key }
+        if (removedIndex >= 0 && selectedIndex.value >= list.lastIndex && hasNextNotification) {
+            selectedIndex.value = (list.lastIndex - 1).coerceAtLeast(0)
         }
-        notificationRepo.removeAllNotifications()
-        collapse()
+        notificationRepo.removeNotification(key)
+        notificationRepo.sendCommand(SmartIslandCommand.CancelNotification(key))
+        if (hasNextNotification) {
+            resetAutoCollapseTimer()
+        } else {
+            collapse()
+        }
     }
 
     companion object {
         private const val TAG = "IslandViewModel"
-        private const val AUTO_COLLAPSE_DELAY_MS = 5000L
-
         fun provideFactory(
             settingsRepo: SmartIslandSettingsRepository,
             notificationRepo: INotificationRepository

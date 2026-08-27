@@ -1,0 +1,550 @@
+/*
+ * Smart Island (2026)
+ * Copyright Animesh Gupta — github.com/agupta07505
+ * Licensed under the GNU GPL v3 License
+ */
+
+package com.agupta07505.smartisland.service
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.TextView
+import com.agupta07505.smartisland.util.ShizukuManager
+import com.agupta07505.smartisland.util.PerformanceDiagnostics
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Opt-in controls for a Shizuku-launched freeform task. There is deliberately no polling:
+ * shell work only happens during a gesture or after a debounced window-state event.
+ */
+class ExperimentalWindowControls(
+    private val context: Context,
+    private val windowManager: WindowManager,
+    private val scope: CoroutineScope
+) {
+    private data class ResizeRequest(val taskId: Int, val bounds: Rect)
+    private data class ParkedTask(
+        val taskId: Int,
+        val packageName: String,
+        val restoreBounds: Rect,
+        val handle: View
+    )
+
+    private enum class Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+    internal enum class MoveTarget { None, Island, Left, Right }
+
+    private val density = context.resources.displayMetrics.density
+    private val resizeRequests = Channel<ResizeRequest>(Channel.CONFLATED)
+    private val cornerHandles = mutableMapOf<Corner, View>()
+    private val parkedTasks = mutableMapOf<Int, ParkedTask>()
+    private var bottomHandle: View? = null
+    private var restoreHandle: View? = null
+    private var activeTaskId: Int? = null
+    private var activePackageName: String? = null
+    private var activeBounds: Rect? = null
+    private var controlsMinimized = false
+    private var lastOverlayUpdate = 0L
+    private var lastResizeSubmit = 0L
+    private var resyncJob: Job? = null
+
+    init {
+        scope.launch {
+            for (request in resizeRequests) {
+                ShizukuManager.resizeTask(request.taskId, request.bounds)
+                    .onFailure { android.util.Log.w(TAG, "Unable to resize task", it) }
+            }
+        }
+    }
+
+    fun show(taskId: Int, initialBounds: Rect, packageName: String) {
+        removeActiveViews()
+        parkedTasks.remove(taskId)?.let { removeView(it.handle) }
+        activeTaskId = taskId
+        activePackageName = packageName
+        activeBounds = Rect(initialBounds)
+        controlsMinimized = false
+        PerformanceDiagnostics.setWindowControlsVisible(true)
+        showExpandedControls(initialBounds)
+    }
+
+    /**
+     * Called only for application-window changes. HOME/another foreground app temporarily hides
+     * the controls; returning to the freeform task restores and resynchronizes them. This keeps
+     * the overlay event-driven instead of polling the task stack.
+     */
+    fun onForegroundWindowChanged(foregroundPackage: String?) {
+        val packageName = activePackageName ?: return
+        if (foregroundPackage != packageName) {
+            resyncJob?.cancel()
+            removeActiveViews()
+            PerformanceDiagnostics.setWindowControlsVisible(false)
+            return
+        }
+        if (bottomHandle == null && restoreHandle == null && cornerHandles.isEmpty()) {
+            activeBounds?.let { bounds ->
+                if (controlsMinimized) showRestoreHandle(bounds) else showExpandedControls(bounds)
+            }
+            PerformanceDiagnostics.setWindowControlsVisible(true)
+        }
+        resyncJob?.cancel()
+        resyncJob = scope.launch {
+            delay(180)
+            ShizukuManager.findTaskInfo(packageName).getOrNull()?.let { info ->
+                if (info.taskId == activeTaskId && info.bounds != null) {
+                    activeBounds = Rect(info.bounds)
+                    updateControls(info.bounds, force = true)
+                }
+            }
+        }
+    }
+
+    fun hide() {
+        resyncJob?.cancel()
+        removeActiveViews()
+        parkedTasks.values.forEach { removeView(it.handle) }
+        parkedTasks.clear()
+        activeTaskId = null
+        activePackageName = null
+        activeBounds = null
+        controlsMinimized = false
+        PerformanceDiagnostics.setWindowControlsVisible(false)
+    }
+
+    private fun showExpandedControls(bounds: Rect) {
+        removeActiveViews()
+        controlsMinimized = false
+        bottomHandle = handleView("—", HANDLE_WIDTH_DP, HANDLE_HEIGHT_DP).also { view ->
+            installMoveGesture(view)
+            addView(view, bottomHandleParams(bounds))
+        }
+        Corner.entries.forEach { corner ->
+            cornerHandles[corner] = cornerView().also { view ->
+                installResizeGesture(view, corner)
+                addView(view, cornerParams(bounds, corner))
+            }
+        }
+    }
+
+    private fun minimizeControls() {
+        val bounds = activeBounds ?: return
+        removeActiveViews()
+        controlsMinimized = true
+        showRestoreHandle(bounds)
+    }
+
+    private fun showRestoreHandle(bounds: Rect) {
+        restoreHandle = handleView("—", RESTORE_WIDTH_DP, RESTORE_HEIGHT_DP).also { view ->
+            view.contentDescription = "Show window controls"
+            view.setOnClickListener {
+                view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                showExpandedControls(activeBounds ?: bounds)
+            }
+            addView(view, restoreHandleParams(bounds))
+        }
+    }
+
+    private fun installMoveGesture(view: View) {
+        var downX = 0f
+        var downY = 0f
+        var startBounds = Rect()
+        var moved = false
+        var lastTapUp = 0L
+        var moveTarget = MoveTarget.None
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startBounds = Rect(activeBounds ?: return@setOnTouchListener false)
+                    moved = false
+                    moveTarget = MoveTarget.None
+                    updateMoveCue(view, moveTarget)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).roundToInt()
+                    val dy = (event.rawY - downY).roundToInt()
+                    moved = moved || abs(dx) > 4.dp || abs(dy) > 4.dp
+                    val screen = screenBounds()
+                    val rawLeft = startBounds.left + dx
+                    val rawTop = startBounds.top + dy
+                    val maxLeft = (screen.width() - startBounds.width()).coerceAtLeast(0)
+                    val previousTarget = moveTarget
+                    moveTarget = resolveMoveTarget(
+                        rawLeft = rawLeft,
+                        rawTop = rawTop,
+                        windowWidth = startBounds.width(),
+                        screenWidth = screen.width(),
+                        edgePushPx = EDGE_PUSH_DP.dp,
+                        islandHalfWidthPx = ISLAND_TARGET_HALF_WIDTH_DP.dp
+                    )
+                    if (moveTarget != previousTarget) {
+                        updateMoveCue(view, moveTarget)
+                        if (moveTarget != MoveTarget.None) {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        }
+                    }
+                    val left = rawLeft.coerceIn(0, maxLeft)
+                    val top = rawTop
+                        .coerceIn(0, (screen.height() - startBounds.height()).coerceAtLeast(0))
+                    applyBounds(Rect(left, top, left + startBounds.width(), top + startBounds.height()))
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val now = SystemClock.uptimeMillis()
+                    if (!moved) view.performClick()
+                    when {
+                        moved && moveTarget == MoveTarget.Island -> backgroundActiveTask()
+                        moved && moveTarget == MoveTarget.Left -> parkActiveTask(onLeft = true)
+                        moved && moveTarget == MoveTarget.Right -> parkActiveTask(onLeft = false)
+                        !moved && now - lastTapUp <= DOUBLE_TAP_TIMEOUT_MS -> {
+                            lastTapUp = 0L
+                            minimizeControls()
+                        }
+                        else -> {
+                            if (!moved) lastTapUp = now
+                            submitCurrentBounds(force = true)
+                            resyncAfterGesture()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    moveTarget = MoveTarget.None
+                    updateMoveCue(view, moveTarget)
+                    submitCurrentBounds(force = true)
+                    resyncAfterGesture()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun installResizeGesture(view: View, corner: Corner) {
+        var downX = 0f
+        var downY = 0f
+        var startBounds = Rect()
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startBounds = Rect(activeBounds ?: return@setOnTouchListener false)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).roundToInt()
+                    val dy = (event.rawY - downY).roundToInt()
+                    val screen = screenBounds()
+                    val left = if (corner == Corner.TopLeft || corner == Corner.BottomLeft) {
+                        (startBounds.left + dx).coerceIn(0, startBounds.right - MIN_WIDTH_DP.dp)
+                    } else startBounds.left
+                    val right = if (corner == Corner.TopRight || corner == Corner.BottomRight) {
+                        (startBounds.right + dx).coerceIn(startBounds.left + MIN_WIDTH_DP.dp, screen.right)
+                    } else startBounds.right
+                    val top = if (corner == Corner.TopLeft || corner == Corner.TopRight) {
+                        (startBounds.top + dy).coerceIn(0, startBounds.bottom - MIN_HEIGHT_DP.dp)
+                    } else startBounds.top
+                    val bottom = if (corner == Corner.BottomLeft || corner == Corner.BottomRight) {
+                        (startBounds.bottom + dy).coerceIn(startBounds.top + MIN_HEIGHT_DP.dp, screen.bottom)
+                    } else startBounds.bottom
+                    applyBounds(Rect(left, top, right, bottom))
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    view.performClick()
+                    submitCurrentBounds(force = true)
+                    resyncAfterGesture()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    submitCurrentBounds(force = true)
+                    resyncAfterGesture()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun backgroundActiveTask() {
+        val taskId = activeTaskId ?: return
+        removeActiveViews()
+        activeTaskId = null
+        activePackageName = null
+        activeBounds = null
+        controlsMinimized = false
+        PerformanceDiagnostics.setWindowControlsVisible(false)
+        scope.launch {
+            ShizukuManager.backgroundTask(taskId)
+                .onFailure { android.util.Log.w(TAG, "Unable to background task $taskId", it) }
+        }
+    }
+
+    private fun parkActiveTask(onLeft: Boolean) {
+        val taskId = activeTaskId ?: return
+        val packageName = activePackageName ?: return
+        val restoreBounds = Rect(activeBounds ?: return)
+        removeActiveViews()
+        val sideHandle = appIconView(packageName).also { view ->
+            view.setOnClickListener {
+                parkedTasks.remove(taskId)
+                removeView(view)
+                scope.launch {
+                    ShizukuManager.resizeTask(taskId, restoreBounds)
+                    ShizukuManager.focusTask(taskId)
+                    show(taskId, restoreBounds, packageName)
+                }
+            }
+            addView(view, sideHandleParams(restoreBounds, onLeft))
+        }
+        parkedTasks[taskId] = ParkedTask(taskId, packageName, restoreBounds, sideHandle)
+        activeTaskId = null
+        activePackageName = null
+        activeBounds = null
+        controlsMinimized = false
+        PerformanceDiagnostics.setWindowControlsVisible(false)
+        scope.launch {
+            ShizukuManager.backgroundTask(taskId)
+                .onFailure { android.util.Log.w(TAG, "Unable to park task $taskId", it) }
+        }
+    }
+
+    private fun resyncAfterGesture() {
+        val packageName = activePackageName ?: return
+        val expectedTask = activeTaskId ?: return
+        resyncJob?.cancel()
+        resyncJob = scope.launch {
+            delay(220)
+            ShizukuManager.findTaskInfo(packageName).getOrNull()?.let { info ->
+                if (info.taskId == expectedTask && info.bounds != null) {
+                    activeBounds = Rect(info.bounds)
+                    updateControls(info.bounds, force = true)
+                }
+            }
+        }
+    }
+
+    private fun applyBounds(bounds: Rect) {
+        activeBounds = Rect(bounds)
+        updateControls(bounds)
+        submitCurrentBounds()
+    }
+
+    private fun updateControls(bounds: Rect, force: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastOverlayUpdate < OVERLAY_FRAME_MS) return
+        lastOverlayUpdate = now
+        updateView(bottomHandle, bottomHandleParams(bounds))
+        updateView(restoreHandle, restoreHandleParams(bounds))
+        cornerHandles.forEach { (corner, view) -> updateView(view, cornerParams(bounds, corner)) }
+    }
+
+    private fun submitCurrentBounds(force: Boolean = false) {
+        val taskId = activeTaskId ?: return
+        val bounds = activeBounds ?: return
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastResizeSubmit < RESIZE_COMMAND_INTERVAL_MS) return
+        lastResizeSubmit = now
+        resizeRequests.trySend(ResizeRequest(taskId, Rect(bounds)))
+    }
+
+    private fun updateMoveCue(view: View, target: MoveTarget) {
+        val textView = view as? TextView ?: return
+        textView.text = when (target) {
+            MoveTarget.None -> "—"
+            MoveTarget.Island -> "PiP"
+            MoveTarget.Left -> "◀"
+            MoveTarget.Right -> "▶"
+        }
+        val color = when (target) {
+            MoveTarget.None -> Color.argb(104, 18, 18, 22)
+            MoveTarget.Island -> Color.argb(190, 16, 185, 129)
+            MoveTarget.Left, MoveTarget.Right -> Color.argb(190, 59, 130, 246)
+        }
+        textView.background = controlBackground(
+            HANDLE_HEIGHT_DP / 2f,
+            color,
+            insetHorizontalDp = HANDLE_VISUAL_INSET_X_DP,
+            insetVerticalDp = HANDLE_VISUAL_INSET_Y_DP
+        )
+    }
+
+    private fun removeActiveViews() {
+        removeView(bottomHandle)
+        removeView(restoreHandle)
+        cornerHandles.values.forEach(::removeView)
+        bottomHandle = null
+        restoreHandle = null
+        cornerHandles.clear()
+    }
+
+    private fun addView(view: View, params: WindowManager.LayoutParams) {
+        runCatching { windowManager.addView(view, params) }
+            .onFailure { android.util.Log.w(TAG, "Unable to add experimental handle", it) }
+    }
+
+    private fun removeView(view: View?) {
+        if (view != null) runCatching { windowManager.removeViewImmediate(view) }
+    }
+
+    private fun updateView(view: View?, params: WindowManager.LayoutParams) {
+        if (view?.isAttachedToWindow == true) runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun handleView(label: String, widthDp: Int, heightDp: Int): TextView = TextView(context).apply {
+        text = label
+        setTextColor(Color.argb(190, 255, 255, 255))
+        textSize = 10f
+        gravity = Gravity.CENTER
+        isClickable = true
+        elevation = 1.dp.toFloat()
+        background = controlBackground(
+            heightDp / 2f,
+            insetHorizontalDp = HANDLE_VISUAL_INSET_X_DP,
+            insetVerticalDp = HANDLE_VISUAL_INSET_Y_DP
+        )
+    }
+
+    private fun cornerView(): View = View(context).apply {
+        isClickable = true
+        elevation = 1.dp.toFloat()
+        background = controlBackground(
+            CORNER_SIZE_DP / 2f,
+            insetHorizontalDp = CORNER_VISUAL_INSET_DP,
+            insetVerticalDp = CORNER_VISUAL_INSET_DP
+        )
+    }
+
+    private fun appIconView(packageName: String): ImageView = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER_INSIDE
+        setPadding(5.dp, 5.dp, 5.dp, 5.dp)
+        setImageDrawable(runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull())
+        elevation = 5.dp.toFloat()
+        background = controlBackground(SIDE_HANDLE_DP / 2f)
+    }
+
+    private fun controlBackground(
+        cornerRadiusDp: Float,
+        fillColor: Int = Color.argb(104, 18, 18, 22),
+        insetHorizontalDp: Int = 0,
+        insetVerticalDp: Int = 0
+    ): Drawable {
+        val shape = GradientDrawable().apply {
+        setColor(fillColor)
+        cornerRadius = cornerRadiusDp * density
+            setStroke(1.dp, Color.argb(52, 255, 255, 255))
+        }
+        return if (insetHorizontalDp > 0 || insetVerticalDp > 0) {
+            InsetDrawable(
+                shape,
+                insetHorizontalDp.dp,
+                insetVerticalDp.dp,
+                insetHorizontalDp.dp,
+                insetVerticalDp.dp
+            )
+        } else {
+            shape
+        }
+    }
+
+    private fun bottomHandleParams(bounds: Rect) = params(HANDLE_WIDTH_DP.dp, HANDLE_HEIGHT_DP.dp).apply {
+        x = bounds.left + (bounds.width() - width) / 2
+        y = (bounds.bottom - height - HANDLE_BOTTOM_INSET_DP.dp).coerceAtLeast(bounds.top)
+    }
+
+    private fun restoreHandleParams(bounds: Rect) = params(RESTORE_WIDTH_DP.dp, RESTORE_HEIGHT_DP.dp).apply {
+        x = bounds.left + (bounds.width() - width) / 2
+        y = (bounds.bottom - height - 3.dp).coerceAtLeast(bounds.top)
+    }
+
+    private fun cornerParams(bounds: Rect, corner: Corner) = params(CORNER_SIZE_DP.dp, CORNER_SIZE_DP.dp).apply {
+        val half = width / 2
+        x = when (corner) {
+            Corner.TopLeft, Corner.BottomLeft -> bounds.left - half
+            Corner.TopRight, Corner.BottomRight -> bounds.right - half
+        }.coerceIn(0, screenBounds().right - width)
+        y = when (corner) {
+            Corner.TopLeft, Corner.TopRight -> bounds.top - half
+            Corner.BottomLeft, Corner.BottomRight -> bounds.bottom - half
+        }.coerceIn(0, screenBounds().bottom - height)
+    }
+
+    private fun sideHandleParams(bounds: Rect, onLeft: Boolean) = params(SIDE_HANDLE_DP.dp, SIDE_HANDLE_DP.dp).apply {
+        x = if (onLeft) -SIDE_HANDLE_DP.dp / 4 else screenBounds().right - (SIDE_HANDLE_DP.dp * 3 / 4)
+        y = (bounds.centerY() - height / 2).coerceIn(0, screenBounds().bottom - height)
+    }
+
+    private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
+        width,
+        height,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+
+    private fun screenBounds(): Rect {
+        val metrics = context.resources.displayMetrics
+        return Rect(0, 0, metrics.widthPixels, metrics.heightPixels)
+    }
+
+    private val Int.dp: Int get() = (this * density).roundToInt()
+
+    internal companion object {
+        fun resolveMoveTarget(
+            rawLeft: Int,
+            rawTop: Int,
+            windowWidth: Int,
+            screenWidth: Int,
+            edgePushPx: Int,
+            islandHalfWidthPx: Int
+        ): MoveTarget {
+            val maxLeft = (screenWidth - windowWidth).coerceAtLeast(0)
+            return when {
+                rawTop <= -edgePushPx &&
+                    abs(rawLeft + windowWidth / 2 - screenWidth / 2) <= islandHalfWidthPx -> MoveTarget.Island
+                rawLeft <= -edgePushPx -> MoveTarget.Left
+                rawLeft >= maxLeft + edgePushPx -> MoveTarget.Right
+                else -> MoveTarget.None
+            }
+        }
+
+        const val TAG = "WindowControls"
+        const val HANDLE_WIDTH_DP = 70
+        const val HANDLE_HEIGHT_DP = 18
+        const val HANDLE_VISUAL_INSET_X_DP = 6
+        const val HANDLE_VISUAL_INSET_Y_DP = 2
+        const val HANDLE_BOTTOM_INSET_DP = 5
+        const val RESTORE_WIDTH_DP = 48
+        const val RESTORE_HEIGHT_DP = 18
+        const val CORNER_SIZE_DP = 23
+        const val CORNER_VISUAL_INSET_DP = 4
+        const val SIDE_HANDLE_DP = 38
+        const val EDGE_PUSH_DP = 28
+        const val ISLAND_TARGET_HALF_WIDTH_DP = 150
+        const val MIN_WIDTH_DP = 240
+        const val MIN_HEIGHT_DP = 260
+        const val DOUBLE_TAP_TIMEOUT_MS = 350L
+        const val OVERLAY_FRAME_MS = 32L
+        const val RESIZE_COMMAND_INTERVAL_MS = 55L
+    }
+}

@@ -24,6 +24,7 @@ class SmartIslandSettingsTest {
         assertEquals(true, settings.showNotificationActions)
         assertEquals(true, settings.hideFromNotificationShade)
         assertEquals(true, settings.autoExpandOnNotification)
+        assertEquals(5, settings.autoCollapseDelaySeconds)
         assertEquals(true, settings.enableShadow)
         assertEquals(true, settings.enableMusicArtworkBackground)
         assertEquals(0xFF2563EBL, settings.bluetoothColor)
@@ -34,6 +35,9 @@ class SmartIslandSettingsTest {
         assertEquals(true, settings.allowNetworkChecks)
         assertEquals(false, settings.enableNotificationHistory)
         assertEquals(72, settings.notificationHistoryRetentionHours)
+        assertEquals(false, settings.developerOptionsEnabled)
+        assertEquals(IslandHomeTab.defaultOrder, settings.islandTabOrder)
+        assertEquals(emptyMap<Int, WidgetLayoutSpec>(), settings.widgetLayouts)
     }
 
     @Test
@@ -44,5 +48,24 @@ class SmartIslandSettingsTest {
 
         assertEquals(settings1, settings2)
         assertNotEquals(settings1, settings3)
+    }
+
+    @Test
+    fun widgetLayoutRoundTripsAndFallsBackSafely() {
+        WidgetWidth.entries.forEach { width ->
+            WidgetHeight.entries.forEach { height ->
+                val layout = WidgetLayoutSpec(width, height)
+                assertEquals(layout, WidgetLayoutSpec.decode(layout.encode()))
+            }
+        }
+        assertEquals(WidgetLayoutSpec.Default, WidgetLayoutSpec.decode("invalid"))
+    }
+
+    @Test
+    fun islandTabsHaveStableIds() {
+        assertEquals(IslandHomeTab.Home, IslandHomeTab.fromId("home"))
+        assertEquals(IslandHomeTab.Media, IslandHomeTab.fromId("media"))
+        assertEquals(IslandHomeTab.Widgets, IslandHomeTab.fromId("widgets"))
+        assertEquals(null, IslandHomeTab.fromId("unknown"))
     }
 }

@@ -27,6 +27,10 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import androidx.lifecycle.ViewModelProvider
@@ -36,14 +40,17 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.agupta07505.smartisland.MainActivity
 import com.agupta07505.smartisland.R
 import com.agupta07505.smartisland.data.INotificationRepository
+import com.agupta07505.smartisland.data.AppLaunchMode
 import com.agupta07505.smartisland.data.SmartIslandCommand
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
 import com.agupta07505.smartisland.model.IslandNotification
 import com.agupta07505.smartisland.ui.IslandViewModel
 import com.agupta07505.smartisland.ui.OverlayIsland
+import com.agupta07505.smartisland.ui.LocalContinuousAnimationsEnabled
 import com.agupta07505.smartisland.util.runCatchingLogged
 import com.agupta07505.smartisland.util.runSuspendCatchingLogged
+import com.agupta07505.smartisland.util.ShizukuManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +58,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -60,6 +68,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     @Inject lateinit var repository: SmartIslandSettingsRepository
     @Inject lateinit var notificationRepository: INotificationRepository
     private var islandView: ComposeView? = null
+    private var windowControls: ExperimentalWindowControls? = null
     private val overlayOwners = OverlayViewTreeOwners()
     private lateinit var systemEventReceiver: SystemEventReceiver
     private lateinit var viewModel: IslandViewModel
@@ -70,6 +79,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     private var foregroundStarted = false
     private var isTouchableRegionSupported = false
     @Volatile private var destroyed = false
+    private var continuousAnimationsAllowed by mutableStateOf(true)
 
     private val torchCallback = object : android.hardware.camera2.CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -110,6 +120,7 @@ class SmartIslandOverlayService : AccessibilityService() {
             runCatchingLogged(TAG, "Screen-state callback failed") {
                 if (destroyed || !::viewModel.isInitialized) return@runCatchingLogged
                 val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+                refreshContinuousAnimationPolicy()
                 when (intent.action) {
                     Intent.ACTION_SCREEN_ON -> {
                         overlayOwners.resume()
@@ -134,6 +145,7 @@ class SmartIslandOverlayService : AccessibilityService() {
                             viewModel.settings.value
                         )
                     }
+                    android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> Unit
                 }
             }
         }
@@ -154,17 +166,17 @@ class SmartIslandOverlayService : AccessibilityService() {
 
             if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                 val openedPackage = event.packageName?.toString()
+                val eventWindowType = windows.firstOrNull { it.id == event.windowId }?.type
+                if (eventWindowType == null ||
+                    eventWindowType == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
+                ) {
+                    windowControls?.onForegroundWindowChanged(openedPackage)
+                }
                 if (!openedPackage.isNullOrEmpty() &&
                     openedPackage != packageName &&
                     openedPackage != "com.android.systemui"
                 ) {
                     viewModel.foregroundPackage.value = openedPackage
-                    val hasNonMusicNotifications = notificationRepository.notifications.value.any {
-                        it.packageName == openedPackage && it.mode != com.agupta07505.smartisland.model.IslandMode.Music
-                    }
-                    if (hasNonMusicNotifications) {
-                        notificationRepository.removeNotificationsForPackage(openedPackage)
-                    }
                 }
             }
         }
@@ -199,6 +211,7 @@ class SmartIslandOverlayService : AccessibilityService() {
             return
         }
         windowManager = resolvedWindowManager
+        windowControls = ExperimentalWindowControls(this, windowManager, serviceScope)
 
         val initializedViewModel = runCatchingLogged(TAG, "Overlay ViewModel initialization failed") {
             // Lifecycle must be restored before the service-owned ViewModel is created.
@@ -244,6 +257,7 @@ class SmartIslandOverlayService : AccessibilityService() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         runCatchingLogged(TAG, "registerReceiver screenStateReceiver failed") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -265,6 +279,9 @@ class SmartIslandOverlayService : AccessibilityService() {
             runSuspendCatchingLogged(TAG, "Settings collector failed") {
                 repository.settings.collect { settings ->
                     if (destroyed) return@collect
+                    if (!settings.enableExperimentalWindowControls) {
+                        windowControls?.hide()
+                    }
                     if (!settings.enabled) {
                         stopOverlaySession()
                     } else {
@@ -352,6 +369,7 @@ class SmartIslandOverlayService : AccessibilityService() {
         if (destroyed) return
         destroyed = true
         isSystemConnected = false
+        windowControls?.hide()
         serviceScope.cancel()
 
         if (::systemEventReceiver.isInitialized && systemEventReceiverRegistered) {
@@ -390,6 +408,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     }
 
     private fun stopOverlaySession() {
+        windowControls?.hide()
         removeCollapsedWindow()
         stopForegroundSafely()
         if (::viewModel.isInitialized) {
@@ -441,13 +460,18 @@ class SmartIslandOverlayService : AccessibilityService() {
                 isFocusableInTouchMode = true
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
                 setContent {
-                    OverlayIsland(
-                        viewModel = this@SmartIslandOverlayService.viewModel,
-                        statusBarHeight = statusBarHeight,
-                        onOpenNotification = { notification -> openNotification(notification) },
-                        onLaunchApp = { packageName -> launchApp(packageName) },
-                        onOpenFloatingWindow = { openCurrentNotificationInFloatingWindow() }
-                    )
+                    CompositionLocalProvider(
+                        LocalContinuousAnimationsEnabled provides continuousAnimationsAllowed
+                    ) {
+                        OverlayIsland(
+                            viewModel = this@SmartIslandOverlayService.viewModel,
+                            statusBarHeight = statusBarHeight,
+                            onOpenNotification = { notification, mode -> openNotification(notification, mode) },
+                            onLaunchApp = { packageName, mode -> launchApp(packageName, mode) },
+                            onOpenFloatingWindow = { openCurrentNotificationInFloatingWindow() },
+                            onOpenControlCenter = { openControlCenter() }
+                        )
+                    }
                 }
 
                 setupTouchableRegion(this)
@@ -668,18 +692,42 @@ class SmartIslandOverlayService : AccessibilityService() {
         }
     }
 
-    private fun openNotification(notification: IslandNotification) {
+    private fun openNotification(notification: IslandNotification, mode: AppLaunchMode = AppLaunchMode.Fullscreen) {
+        if (mode != AppLaunchMode.Freeform) windowControls?.hide()
+        val windowOptions = if (mode == AppLaunchMode.Fullscreen || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            null
+        } else {
+            ActivityOptions.makeBasic().also { options ->
+                if (mode == AppLaunchMode.Freeform) {
+                    val metrics = resources.displayMetrics
+                    val width = (metrics.widthPixels * 0.90f).toInt()
+                    val height = (metrics.heightPixels * 0.65f).toInt()
+                    options.setLaunchBounds(android.graphics.Rect(
+                        (metrics.widthPixels - width) / 2,
+                        (metrics.heightPixels - height) / 2,
+                        (metrics.widthPixels + width) / 2,
+                        (metrics.heightPixels + height) / 2
+                    ))
+                }
+            }.toBundle().apply {
+                putInt(
+                    "android.activity.windowingMode",
+                    if (mode == AppLaunchMode.SplitScreen) WINDOWING_MODE_SPLIT_SCREEN_PRIMARY else WINDOWING_MODE_FREEFORM
+                )
+            }
+        }
         if (notification.contentIntent != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val options = ActivityOptions.makeBasic()
                     .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
                     .toBundle()
                 runCatchingLogged(TAG, "Failed to send content intent with options") {
-                    notification.contentIntent.send(this, 0, null, null, null, null, options)
+                    notification.contentIntent.send(this, 0, null, null, null, null, windowOptions ?: options)
                 }
             } else {
                 runCatchingLogged(TAG, "Failed to send content intent") {
-                    notification.contentIntent.send()
+                    if (windowOptions != null) notification.contentIntent.send(this, 0, null, null, null, null, windowOptions)
+                    else notification.contentIntent.send()
                 }
             }
         } else {
@@ -687,28 +735,124 @@ class SmartIslandOverlayService : AccessibilityService() {
                 val launchIntent = packageManager.getLaunchIntentForPackage(notification.packageName)
                 if (launchIntent != null) {
                     launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    startActivity(launchIntent)
+                    if (windowOptions != null) startActivity(launchIntent, windowOptions) else startActivity(launchIntent)
                 } else {
                     Toast.makeText(this, "Opening ${notification.appName} (Demo)", Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        notificationRepository.removeNotificationsForPackage(notification.packageName)
+        // Media notifications carry the active MediaSession used by the island's
+        // playback controls. Removing them when merely opening the player can stop
+        // updates or even interrupt playback on some apps/ROMs.
+        if (notification.mode != com.agupta07505.smartisland.model.IslandMode.Music) {
+            notificationRepository.removeNotification(notification.key)
+        }
+        if (mode == AppLaunchMode.Freeform) {
+            scheduleWindowControls(notification.packageName, defaultFreeformBounds())
+        }
         viewModel.collapse()
     }
 
-    private fun launchApp(packageName: String) {
+    private fun openControlCenter() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        runCatchingLogged(TAG, "Failed to open Smart Island control center") {
+            startActivity(intent)
+        }
+        viewModel.collapse()
+    }
+
+    private fun launchApp(packageName: String, mode: AppLaunchMode) {
+        if (mode != AppLaunchMode.Freeform) windowControls?.hide()
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         if (launchIntent == null) {
             Toast.makeText(this, "App is no longer available", Toast.LENGTH_SHORT).show()
             return
         }
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatchingLogged(TAG, "Failed to launch shortcut app") {
-            startActivity(launchIntent)
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        val componentName = launchIntent.component?.flattenToString()
+        if (mode != AppLaunchMode.Fullscreen && componentName != null && ShizukuManager.hasPermission()) {
+            val bounds = if (mode == AppLaunchMode.Freeform) defaultFreeformBounds() else null
+            serviceScope.launch {
+                val result = ShizukuManager.launchAppWindow(componentName, mode, bounds)
+                if (result.isFailure) {
+                    startLaunchIntent(launchIntent, mode)
+                }
+                if (mode == AppLaunchMode.Freeform) {
+                    scheduleWindowControls(packageName, bounds ?: defaultFreeformBounds())
+                }
+                finishAppLaunch()
+            }
+            return
         }
-        notificationRepository.removeNotificationsForPackage(packageName)
-        viewModel.collapse()
+        startLaunchIntent(launchIntent, mode)
+        if (mode == AppLaunchMode.Freeform) {
+            scheduleWindowControls(packageName, defaultFreeformBounds())
+        }
+        finishAppLaunch()
+    }
+
+    private fun scheduleWindowControls(packageName: String, bounds: android.graphics.Rect) {
+        if (!viewModel.settings.value.enableExperimentalWindowControls || !ShizukuManager.hasPermission()) return
+        serviceScope.launch {
+            var taskInfo: ShizukuManager.RunningTaskInfo? = null
+            for (attempt in 0 until 6) {
+                delay(if (attempt == 0) 450L else 250L)
+                val result = ShizukuManager.findTaskInfo(packageName)
+                taskInfo = result.getOrNull()
+                result.exceptionOrNull()?.let { error ->
+                    android.util.Log.d(TAG, "Freeform task lookup attempt ${attempt + 1} failed for $packageName", error)
+                }
+                if (taskInfo != null) break
+            }
+            if (taskInfo != null) {
+                windowControls?.show(taskInfo.taskId, taskInfo.bounds ?: bounds, packageName)
+            } else {
+                Toast.makeText(
+                    this@SmartIslandOverlayService,
+                    "Experimental handles: freeform task not found",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun startLaunchIntent(launchIntent: Intent, mode: AppLaunchMode) {
+        runCatchingLogged(TAG, "Failed to launch shortcut app") {
+            if (mode == AppLaunchMode.Fullscreen || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                startActivity(launchIntent)
+            } else {
+                val options = ActivityOptions.makeBasic()
+                if (mode == AppLaunchMode.Freeform) {
+                    options.setLaunchBounds(defaultFreeformBounds())
+                }
+                val bundle = options.toBundle() ?: android.os.Bundle()
+                bundle.putInt(
+                    "android.activity.windowingMode",
+                    if (mode == AppLaunchMode.SplitScreen) WINDOWING_MODE_SPLIT_SCREEN_PRIMARY else WINDOWING_MODE_FREEFORM
+                )
+                startActivity(launchIntent, bundle)
+            }
+        }
+    }
+
+    private fun finishAppLaunch() {
+        if (viewModel.settings.value.collapseIslandAfterAppLaunch) {
+            viewModel.collapse()
+        }
+    }
+
+    private fun defaultFreeformBounds(): android.graphics.Rect {
+        val metrics = resources.displayMetrics
+        val width = (metrics.widthPixels * 0.90f).toInt()
+        val height = (metrics.heightPixels * 0.65f).toInt()
+        return android.graphics.Rect(
+            (metrics.widthPixels - width) / 2,
+            (metrics.heightPixels - height) / 2,
+            (metrics.widthPixels + width) / 2,
+            (metrics.heightPixels + height) / 2
+        )
     }
 
     private fun openCurrentNotificationInFloatingWindow() {
@@ -767,6 +911,12 @@ class SmartIslandOverlayService : AccessibilityService() {
 
     private fun Float.dpToPx(): Int = (this * resources.displayMetrics.density).toInt()
 
+    private fun refreshContinuousAnimationPolicy() {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        continuousAnimationsAllowed = powerManager?.isInteractive == true &&
+            powerManager.isPowerSaveMode.not()
+    }
+
     private fun ComposeView.installOverlayViewTreeOwners() {
         setViewTreeLifecycleOwner(overlayOwners)
         setViewTreeViewModelStoreOwner(overlayOwners)
@@ -818,6 +968,7 @@ class SmartIslandOverlayService : AccessibilityService() {
         private const val TAG = "SmartIslandOverlayService"
         private const val NOTIFICATION_ID = 8105
         private const val WINDOWING_MODE_FREEFORM = 5
+        private const val WINDOWING_MODE_SPLIT_SCREEN_PRIMARY = 3
         private const val OVERLAY_CHANNEL_ID = "smart_island_overlay"
         private const val OVERLAY_CHANNEL_NAME = "Smart Island overlay"
         private const val AUTO_COLLAPSE_DELAY_MS = 500L

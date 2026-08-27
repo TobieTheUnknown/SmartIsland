@@ -37,6 +37,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     signingConfigs {
@@ -51,6 +52,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".fork"
+            versionNameSuffix = "-fork"
+            resValue("string", "app_name", "Smart Island Fork")
+        }
         release {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")

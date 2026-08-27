@@ -22,7 +22,8 @@ object NotificationFilter {
         "com.google.android.permissioncontroller",
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
-        "com.agupta07505.smartisland"
+        "com.agupta07505.smartisland",
+        "com.agupta07505.smartisland.fork"
     )
 
     fun shouldSuppressFromIsland(
@@ -31,7 +32,9 @@ object NotificationFilter {
         liveActivitiesEnabled: Boolean = true,
         navigationEnabled: Boolean = true,
         disabledNotificationPackages: Set<String> = emptySet(),
-        deviceType: String? = null
+        deviceType: String? = null,
+        allowedNotificationPackages: Set<String> = emptySet(),
+        useNotificationAllowlist: Boolean = false
     ): Boolean {
         val packageName = sbn.packageName
         val notification = sbn.notification
@@ -39,11 +42,12 @@ object NotificationFilter {
 
         // Hotspot, Screen Recording, Timer, Stopwatch notifications are allowed even if posted by system/OEM frameworks
         if (mode == IslandMode.Hotspot || mode == IslandMode.ScreenRecording || mode == IslandMode.IncomingCall || mode == IslandMode.Timer || mode == IslandMode.Stopwatch) {
-            if (packageName == "com.agupta07505.smartisland") return true
+            if (packageName in SMART_ISLAND_PACKAGES) return true
             if (packageName in disabledNotificationPackages) return true
         } else {
             if (packageName in SYSTEM_LEVEL_PACKAGES) return true
             if (packageName in disabledNotificationPackages) return true
+            if (useNotificationAllowlist && packageName !in allowedNotificationPackages) return true
             if (isSystemLevelCategory(notification)) return true
             if (isSystemLevelPackage(packageName, packageManager)) return true
         }
@@ -68,7 +72,7 @@ object NotificationFilter {
         // because Smart Island natively manages physical torch state via CameraManager.TorchCallback.
         val titleText = "$title $text".lowercase()
         val isTorchNotification = listOf("flashlight", "torch", "flash light").any { titleText.contains(it) }
-        if (isTorchNotification && packageName != "com.agupta07505.smartisland") {
+        if (isTorchNotification && packageName !in SMART_ISLAND_PACKAGES) {
             return true
         }
 
@@ -93,6 +97,11 @@ object NotificationFilter {
 
         return false
     }
+
+    private val SMART_ISLAND_PACKAGES = setOf(
+        "com.agupta07505.smartisland",
+        "com.agupta07505.smartisland.fork"
+    )
 
     /**
      * Returns true if the package belongs to a third-party (user-installed) app, meaning it is

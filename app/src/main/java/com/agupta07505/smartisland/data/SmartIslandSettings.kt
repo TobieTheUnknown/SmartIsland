@@ -29,6 +29,16 @@ data class SmartIslandSettings(
     val stopwatchColor: Long = 0xFF06B6D4L,
     val shortcutPackages: Set<String> = emptySet(),
     val showRecentApps: Boolean = false,
+    val preferWindowedShortcutLaunch: Boolean = true,
+    val longPressShortcutOpensSplitScreen: Boolean = true,
+    val collapseIslandAfterAppLaunch: Boolean = true,
+    val autoCollapseDelaySeconds: Int = 5,
+    val showNotificationPagePills: Boolean = true,
+    val enableExperimentalWindowControls: Boolean = true,
+    val widgetIds: List<Int> = emptyList(),
+    val widgetPages: List<List<Int>> = emptyList(),
+    val widgetLayouts: Map<Int, WidgetLayoutSpec> = emptyMap(),
+    val islandTabOrder: List<String> = IslandHomeTab.defaultOrder,
     val welcomeDialogShown: Boolean = false,
     val showOnLockScreen: Boolean = false,
     val lockScreenPrivacy: String = "AppIconOnly",
@@ -37,6 +47,9 @@ data class SmartIslandSettings(
     val liveActivitiesEnabled: Boolean = true,
     val navigationEnabled: Boolean = true,
     val disabledNotificationPackages: Set<String> = emptySet(),
+    val allowedNotificationPackages: Set<String> = emptySet(),
+    val useNotificationAllowlist: Boolean = true,
+    val showNotificationBlockButton: Boolean = true,
     val disabledSoundPackages: Set<String> = emptySet(),
     val hideWhenIdle: Boolean = false,
     val autoExpandOnNotification: Boolean = true,
@@ -45,7 +58,8 @@ data class SmartIslandSettings(
     val deviceType: String = "AUTO",
     val allowNetworkChecks: Boolean = true,
     val enableNotificationHistory: Boolean = false,
-    val notificationHistoryRetentionHours: Int = 72
+    val notificationHistoryRetentionHours: Int = 72,
+    val developerOptionsEnabled: Boolean = false
 ) {
     companion object {
         val Default = SmartIslandSettings()

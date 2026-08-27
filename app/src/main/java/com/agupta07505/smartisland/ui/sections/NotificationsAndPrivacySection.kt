@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -485,6 +487,36 @@ fun NotificationsAndPrivacySection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                ToggleRowItem(
+                    title = "Learning mode",
+                    subtitle = "Allow compatible apps automatically, then teach Smart Island which ones to exclude as notifications arrive.",
+                    icon = Icons.Rounded.Apps,
+                    iconColor = Color(0xFF38BDF8),
+                    checked = !settings.useNotificationAllowlist,
+                    onCheckedChange = { learning -> scope.launch { repository.setUseNotificationAllowlist(!learning) } }
+                )
+
+                if (!settings.useNotificationAllowlist) {
+                    ToggleRowItem(
+                        title = "Show block button on notifications",
+                        subtitle = "Display the quick button that teaches Smart Island to exclude an app.",
+                        icon = Icons.Rounded.Block,
+                        iconColor = Color(0xFFEF4444),
+                        checked = settings.showNotificationBlockButton,
+                        onCheckedChange = { scope.launch { repository.setShowNotificationBlockButton(it) } }
+                    )
+                }
+
+                Text(
+                    text = if (settings.useNotificationAllowlist) {
+                        "Normal mode: select the apps allowed to push to Smart Island. System activities remain protected."
+                    } else {
+                        "Learning mode: disable apps as Smart Island discovers them."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -512,7 +544,11 @@ fun NotificationsAndPrivacySection(
                     )
                 } else {
                     filteredApps.forEach { app ->
-                        val isNotificationEnabled = app.packageName !in settings.disabledNotificationPackages
+                        val isNotificationEnabled = if (settings.useNotificationAllowlist) {
+                            app.packageName in settings.allowedNotificationPackages
+                        } else {
+                            app.packageName !in settings.disabledNotificationPackages
+                        }
                         val isSoundEnabled = app.packageName !in settings.disabledSoundPackages
 
                         Row(
@@ -562,12 +598,21 @@ fun NotificationsAndPrivacySection(
                                 Switch(
                                     checked = isNotificationEnabled,
                                     onCheckedChange = { enabled ->
-                                        val updatedNotif = if (enabled) {
-                                            settings.disabledNotificationPackages - app.packageName
+                                        if (settings.useNotificationAllowlist) {
+                                            val allowed = if (enabled) {
+                                                settings.allowedNotificationPackages + app.packageName
+                                            } else {
+                                                settings.allowedNotificationPackages - app.packageName
+                                            }
+                                            scope.launch { repository.setAllowedNotificationPackages(allowed) }
                                         } else {
-                                            settings.disabledNotificationPackages + app.packageName
+                                            val blocked = if (enabled) {
+                                                settings.disabledNotificationPackages - app.packageName
+                                            } else {
+                                                settings.disabledNotificationPackages + app.packageName
+                                            }
+                                            scope.launch { repository.setDisabledNotificationPackages(blocked) }
                                         }
-                                        scope.launch { repository.setDisabledNotificationPackages(updatedNotif) }
                                     }
                                 )
                             }

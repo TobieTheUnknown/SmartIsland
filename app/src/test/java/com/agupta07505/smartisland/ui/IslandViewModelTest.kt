@@ -9,6 +9,7 @@ package com.agupta07505.smartisland.ui
 
 import com.agupta07505.smartisland.data.SmartIslandNotificationRepository
 import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
+import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.model.IslandMode
 import com.agupta07505.smartisland.model.IslandNotification
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import io.mockk.mockk
+import io.mockk.every
+import kotlinx.coroutines.flow.MutableStateFlow
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class IslandViewModelTest {
@@ -129,5 +132,103 @@ class IslandViewModelTest {
         org.junit.Assert.assertFalse(viewModel.expanded.value)
         org.junit.Assert.assertFalse(viewModel.isInputActive.value)
     }
-}
 
+    @Test
+    fun autoCollapseCanBeDisabled() = runTest {
+        val settingsRepo = mockk<SmartIslandSettingsRepository>(relaxed = true)
+        every { settingsRepo.settings } returns MutableStateFlow(
+            SmartIslandSettings.Default.copy(autoCollapseDelaySeconds = 0)
+        )
+        val viewModel = IslandViewModel(settingsRepo, SmartIslandNotificationRepository())
+
+        viewModel.expand()
+        testDispatcher.scheduler.runCurrent()
+        testDispatcher.scheduler.advanceTimeBy(120_000L)
+        testDispatcher.scheduler.runCurrent()
+
+        assertTrue(viewModel.expanded.value)
+    }
+
+    @Test
+    fun configuredAutoCollapseDelayIsRespected() = runTest {
+        val settingsRepo = mockk<SmartIslandSettingsRepository>(relaxed = true)
+        every { settingsRepo.settings } returns MutableStateFlow(
+            SmartIslandSettings.Default.copy(autoCollapseDelaySeconds = 20)
+        )
+        val viewModel = IslandViewModel(settingsRepo, SmartIslandNotificationRepository())
+
+        viewModel.expand()
+        testDispatcher.scheduler.runCurrent()
+        testDispatcher.scheduler.advanceTimeBy(10_000L)
+        testDispatcher.scheduler.runCurrent()
+        assertTrue(viewModel.expanded.value)
+
+        testDispatcher.scheduler.advanceTimeBy(10_500L)
+        testDispatcher.scheduler.runCurrent()
+        org.junit.Assert.assertFalse(viewModel.expanded.value)
+    }
+
+    @Test
+    fun quickActionKeepsIslandExpandedAndAdvancesWhenAnotherNotificationExists() = runTest {
+        val settingsRepo = mockk<SmartIslandSettingsRepository>(relaxed = true)
+        val notifRepo = SmartIslandNotificationRepository()
+        val viewModel = IslandViewModel(settingsRepo, notifRepo)
+        notifRepo.postNotification(testNotification("first"))
+        notifRepo.postNotification(testNotification("second"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.expand()
+        viewModel.completeNotificationAction("first")
+        testDispatcher.scheduler.runCurrent()
+
+        assertTrue(viewModel.expanded.value)
+        assertEquals(listOf("second"), viewModel.visibleNotifications.value.map { it.key })
+        assertEquals(0, viewModel.selectedIndex.value)
+    }
+
+    @Test
+    fun quickActionCollapsesIslandWhenItRemovesLastNotification() = runTest {
+        val settingsRepo = mockk<SmartIslandSettingsRepository>(relaxed = true)
+        val notifRepo = SmartIslandNotificationRepository()
+        val viewModel = IslandViewModel(settingsRepo, notifRepo)
+        notifRepo.postNotification(testNotification("only"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.expand()
+        viewModel.completeNotificationAction("only")
+        testDispatcher.scheduler.runCurrent()
+
+        org.junit.Assert.assertFalse(viewModel.expanded.value)
+        assertTrue(viewModel.visibleNotifications.value.isEmpty())
+    }
+
+    @Test
+    fun swipeDismissRemovesOnlyCurrentNotificationAndKeepsNextVisible() = runTest {
+        val settingsRepo = mockk<SmartIslandSettingsRepository>(relaxed = true)
+        val notifRepo = SmartIslandNotificationRepository()
+        val viewModel = IslandViewModel(settingsRepo, notifRepo)
+        notifRepo.postNotification(testNotification("first"))
+        notifRepo.postNotification(testNotification("second"))
+        notifRepo.postNotification(testNotification("third"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.expand()
+        viewModel.setSelectedNotificationIndex(1)
+        viewModel.dismissCurrentNotification()
+        testDispatcher.scheduler.runCurrent()
+
+        assertTrue(viewModel.expanded.value)
+        assertEquals(listOf("first", "third"), viewModel.visibleNotifications.value.map { it.key })
+        assertEquals(1, viewModel.selectedIndex.value)
+    }
+
+    private fun testNotification(key: String) = IslandNotification(
+        key = key,
+        packageName = "com.example.$key",
+        appName = key,
+        title = key,
+        text = "test",
+        mode = IslandMode.Notification,
+        timeMillis = 1L
+    )
+}
