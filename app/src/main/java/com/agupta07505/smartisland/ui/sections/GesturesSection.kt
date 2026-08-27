@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun GesturesSection() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showTutorial by remember { mutableStateOf(false) }
     val tabs = listOf(
         "1. Tap",
         "2. Hold",
@@ -86,6 +87,15 @@ fun GesturesSection() {
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                OutlinedButton(
+                    onClick = { showTutorial = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Replay interactive tutorial")
+                }
 
                 // Summary Row Chips
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,20 +201,63 @@ fun GesturesSection() {
             4 -> GestureDetailCard(
                 gestureNumber = "Gesture 5 of 5",
                 gestureName = "Swipe Left / Right",
-                actionBadge = "Switch Between Notifications",
+                actionBadge = "Axis Locked",
                 badgeColor = Color(0xFFA855F7),
                 icon = Icons.Rounded.Swipe,
-                overview = "Browse through multiple active notifications or toggle between media playback and notifications in your stack.",
+                overview = "Horizontal motion is locked out of the vertical gesture system, so a diagonal swipe cannot dismiss a card or open a window by accident.",
                 steps = listOf(
-                    "Prerequisite: 2 or more notifications or an active media session are present in Smart Island.",
-                    "Touch Position: Place your finger on the expanded card.",
-                    "Finger Motion: Swipe horizontally to the LEFT to view the next notification, or swipe to the RIGHT to return to the previous one.",
-                    "Snapping: The horizontal pager automatically snaps cleanly to the centered card with smooth physics."
+                    "Start moving at least 12dp before Smart Island chooses an axis.",
+                    "A clearly horizontal gesture is ignored by the card action layer.",
+                    "A clearly vertical gesture is the only one that can dismiss or open freeform.",
+                    "On the music timeline, only a clearly horizontal drag seeks."
                 ),
-                proTip = "You can swipe between cards as fast as you like — the updated pager uses settled-page synchronization to ensure cards never get stuck midway."
+                proTip = "Keep the first part of your swipe deliberately vertical for a card action, or deliberately horizontal to seek in media."
             )
         }
     }
+
+    if (showTutorial) {
+        NotificationTutorialDialog(onDismiss = { showTutorial = false })
+    }
+}
+
+@Composable
+private fun NotificationTutorialDialog(onDismiss: () -> Unit) {
+    var step by remember { mutableIntStateOf(0) }
+    val pages = listOf(
+        Triple("Welcome to Smart Island", "The pill gathers apps, notifications and media. Tap it to expand; tap outside it to close.", Icons.Rounded.Notifications),
+        Triple("One card, four gestures", "Tap: full screen. Hold: split screen. Swipe down: window. Swipe up: dismiss exactly this notification.", Icons.Rounded.TouchApp),
+        Triple("Media stays predictable", "Drag the timeline horizontally to seek. Vertical card gestures are locked away from the timeline, so they do not move playback.", Icons.Rounded.MusicNote),
+        Triple("Make it yours", "Apps & Notifications controls filtering and learning. App Shortcuts configures the dock. Widgets configures pages. Gesture Guide is always available here.", Icons.Rounded.Settings)
+    )
+    val page = pages[step]
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Smart Island tutorial ${step + 1}/${pages.size}") },
+        text = {
+            Card(shape = RoundedCornerShape(18.dp)) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(page.third, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(page.first, fontWeight = FontWeight.Bold)
+                        Text(page.second, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (step > 0) TextButton(onClick = { step -= 1 }) { Text("Back") }
+        },
+        confirmButton = {
+            Button(onClick = { if (step == pages.lastIndex) onDismiss() else step += 1 }) {
+                Text(if (step == pages.lastIndex) "Done" else "Next")
+            }
+        }
+    )
 }
 
 @Composable

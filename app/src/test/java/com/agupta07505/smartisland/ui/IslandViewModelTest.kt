@@ -222,6 +222,25 @@ class IslandViewModelTest {
         assertEquals(1, viewModel.selectedIndex.value)
     }
 
+    @Test
+    fun swipeDismissUsesCapturedNotificationKeyWhenSelectionChangesDuringAnimation() = runTest {
+        val settingsRepo = mockk<SmartIslandSettingsRepository>(relaxed = true)
+        val notifRepo = SmartIslandNotificationRepository()
+        val viewModel = IslandViewModel(settingsRepo, notifRepo)
+        notifRepo.postNotification(testNotification("first"))
+        notifRepo.postNotification(testNotification("second"))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        viewModel.expand()
+        // The user started the swipe on "first", but a page update selected "second"
+        // before the exit animation completed.
+        viewModel.setSelectedNotificationIndex(1)
+        viewModel.dismissNotification("first")
+        testDispatcher.scheduler.runCurrent()
+
+        assertEquals(listOf("second"), viewModel.visibleNotifications.value.map { it.key })
+    }
+
     private fun testNotification(key: String) = IslandNotification(
         key = key,
         packageName = "com.example.$key",

@@ -91,7 +91,7 @@ fun OverlayIsland(
         onNotificationActionCompleted = { key -> viewModel.completeNotificationAction(key) },
         onLaunchApp = onLaunchApp,
         onToggleExpanded = { viewModel.toggleExpanded() },
-        onDismissNotification = { viewModel.dismissCurrentNotification() },
+        onDismissNotification = { key -> viewModel.dismissNotification(key) },
         onOpenFloatingWindow = onOpenFloatingWindow,
         onOpenControlCenter = onOpenControlCenter,
         statusBarHeight = statusBarHeight,

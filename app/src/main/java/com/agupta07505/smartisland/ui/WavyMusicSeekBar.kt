@@ -69,6 +69,8 @@ fun WavyMusicSeekBar(
 
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableStateOf(0f) }
+    var seekGestureLocked by remember { mutableStateOf(false) }
+    var isHorizontalSeekGesture by remember { mutableStateOf(false) }
 
     val activeProgress = if (isDragging) dragProgress else progress
 
@@ -86,17 +88,27 @@ fun WavyMusicSeekBar(
             }
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        dragProgress = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onDragStart = {
+                        isDragging = false
+                        seekGestureLocked = false
+                        isHorizontalSeekGesture = false
+                        dragProgress = progress
                     },
-                    onDrag = { change, _ ->
-                        change.consume()
-                        dragProgress = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    onDrag = { change, dragAmount ->
+                        if (!seekGestureLocked) {
+                            seekGestureLocked = true
+                            isHorizontalSeekGesture = kotlin.math.abs(dragAmount.x) >=
+                                kotlin.math.abs(dragAmount.y) * SEEK_AXIS_DOMINANCE_RATIO
+                        }
+                        if (isHorizontalSeekGesture) {
+                            isDragging = true
+                            change.consume()
+                            dragProgress = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        }
                     },
                     onDragEnd = {
                         isDragging = false
-                        onSeek(dragProgress)
+                        if (isHorizontalSeekGesture) onSeek(dragProgress)
                     },
                     onDragCancel = {
                         isDragging = false
@@ -196,3 +208,4 @@ fun WavyMusicSeekBar(
 private val WAVE_FADE_WIDTH = 24.dp
 private const val WAVE_FREQ_1 = 0.04f
 private const val WAVE_FREQ_2 = 0.02f
+private const val SEEK_AXIS_DOMINANCE_RATIO = 1.35f

@@ -96,7 +96,7 @@ fun IslandOverlayView(
     onNotificationActionCompleted: (String) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
     onToggleExpanded: () -> Unit,
-    onDismissNotification: () -> Unit,
+    onDismissNotification: (String) -> Unit,
     onOpenFloatingWindow: () -> Unit,
     onOpenControlCenter: () -> Unit,
     statusBarHeight: Float,
@@ -225,6 +225,7 @@ fun IslandOverlayView(
 
     val safeIndex = selectedIndex.coerceIn(0, (notifications.size - 1).coerceAtLeast(0))
     val activeNotification = notifications.getOrNull(safeIndex)
+    val currentActiveNotificationKey by rememberUpdatedState(activeNotification?.key)
     val activeMode = activeNotification?.mode ?: IslandMode.Empty
     var expandedHomeTab by remember { mutableStateOf(IslandHomeTab.Home.id) }
     var expandedAppsPageVisible by remember { mutableStateOf(false) }
@@ -444,6 +445,9 @@ fun IslandOverlayView(
                         var dragAccumulator = 0f
                         var isDragging = false
                         var gestureCommitted = false
+                        var gestureAxis: GestureAxis? = null
+                        var totalDragX = 0f
+                        var totalDragY = 0f
 
                         val holdJob = scope.launch {
                             kotlinx.coroutines.delay(HOLD_GESTURE_THRESHOLD_MS)
@@ -464,16 +468,17 @@ fun IslandOverlayView(
                                 val swipeUpThreshold = -SWIPE_THRESHOLD_DP * displayMetrics.density
                                 val swipeDownThreshold = SWIPE_THRESHOLD_DP * displayMetrics.density
 
-                                if (currentExpanded) {
+                                if (gestureAxis != GestureAxis.Horizontal && currentExpanded) {
                                     if (isDragging && dragOffset < swipeUpThreshold) {
                                         gestureCommitted = true
                                         val start = dragOffset
+                                        val keyToDismiss = currentActiveNotificationKey
                                         scope.launch {
                                             androidx.compose.animation.core.Animatable(start).animateTo(
                                                 -DRAG_EXIT_OFFSET_DP * displayMetrics.density,
                                                 tween(150, easing = FastOutSlowInEasing)
                                             ) { dragOffset = value }
-                                            currentOnDismiss()
+                                            keyToDismiss?.let(currentOnDismiss)
                                             dragOffset = 0f
                                         }
                                     } else if (isDragging && dragOffset > swipeDownThreshold) {
@@ -490,7 +495,7 @@ fun IslandOverlayView(
                                     } else if (!isDragging || abs(dragOffset) < 10f) {
                                         SmartIslandRepositories.notificationRepository(context).resetTimer()
                                     }
-                                } else {
+                                } else if (gestureAxis != GestureAxis.Horizontal) {
                                     if (!isDragging || abs(dragOffset) < 10f) {
                                         if (isHoldRegistered || totalElapsedMs >= HOLD_GESTURE_THRESHOLD_MS) {
                                             currentOnOpenControlCenter()
@@ -505,8 +510,23 @@ fun IslandOverlayView(
                                 holdJob.cancel()
                                 break
                             } else {
-                                val dragAmount = change.positionChange().y
-                                if (abs(dragAmount) > 0.5f) {
+                                val positionChange = change.positionChange()
+                                totalDragX += positionChange.x
+                                totalDragY += positionChange.y
+                                if (gestureAxis == null &&
+                                    maxOf(abs(totalDragX), abs(totalDragY)) >= AXIS_LOCK_SLOP_DP * displayMetrics.density
+                                ) {
+                                    gestureAxis = if (abs(totalDragY) >= abs(totalDragX) * AXIS_DOMINANCE_RATIO) {
+                                        GestureAxis.Vertical
+                                    } else {
+                                        GestureAxis.Horizontal
+                                    }
+                                    // A directional gesture can never turn into a long press.
+                                    holdJob.cancel()
+                                    isHoldRegistered = false
+                                }
+                                val dragAmount = positionChange.y
+                                if (gestureAxis == GestureAxis.Vertical && abs(dragAmount) > 0.5f) {
                                     // Once the finger moves, this is a swipe—not a long press.
                                     // Never let a naturally slow upward swipe become "clear all".
                                     holdJob.cancel()
@@ -828,6 +848,9 @@ private fun SecondaryBubbleContent(
 // Animation specs
 private const val EXPANDED_WIDTH_RATIO = 0.95f
 private const val SWIPE_THRESHOLD_DP = 35f
+private const val AXIS_LOCK_SLOP_DP = 12f
+private const val AXIS_DOMINANCE_RATIO = 1.35f
+private enum class GestureAxis { Vertical, Horizontal }
 private const val DRAG_MAX_OFFSET_DP = 100f
 private const val DRAG_EXIT_OFFSET_DP = 132f
 private const val COMPACT_INDICATOR_GAP_DP = 8f

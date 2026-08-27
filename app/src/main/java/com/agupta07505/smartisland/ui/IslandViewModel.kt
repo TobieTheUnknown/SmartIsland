@@ -203,13 +203,21 @@ class IslandViewModel(
         val list = visibleNotifications.value
         val index = selectedIndex.value
         if (index in list.indices) {
-            val notification = list[index]
+            dismissNotification(list[index].key)
+        }
+    }
+
+    /** Dismisses exactly the card that initiated a gesture, even if the list changes mid-animation. */
+    fun dismissNotification(key: String) {
+        val list = visibleNotifications.value
+        val index = list.indexOfFirst { it.key == key }
+        if (index >= 0) {
             val hasNextNotification = list.size > 1
-            if (hasNextNotification && index == list.lastIndex) {
-                selectedIndex.value = index - 1
+            if (hasNextNotification && selectedIndex.value >= list.lastIndex) {
+                selectedIndex.value = (list.lastIndex - 1).coerceAtLeast(0)
             }
-            notificationRepo.removeNotification(notification.key)
-            notificationRepo.sendCommand(SmartIslandCommand.CancelNotification(notification.key))
+            notificationRepo.removeNotification(key)
+            notificationRepo.sendCommand(SmartIslandCommand.CancelNotification(key))
             if (hasNextNotification) {
                 resetAutoCollapseTimer()
                 return
