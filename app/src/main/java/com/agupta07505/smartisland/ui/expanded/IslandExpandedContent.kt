@@ -93,6 +93,7 @@ fun IslandExpandedContent(
     onLaunchApp: (String, AppLaunchMode) -> Unit,
     onCollapse: () -> Unit,
     statusBarHeight: Dp,
+    maxWidgetPageHeight: Dp,
     onHeightMeasured: (Dp) -> Unit,
     settings: SmartIslandSettings,
     homeTab: String,
@@ -111,6 +112,7 @@ fun IslandExpandedContent(
             settings = settings,
             notifications = notifications,
             onHomeTabChanged = onHomeTabChanged,
+            maxPageHeight = maxWidgetPageHeight,
             onHeightMeasured = onHeightMeasured,
             modifier = modifier
         )
@@ -430,6 +432,7 @@ private fun WidgetHomePage(
     settings: SmartIslandSettings,
     notifications: List<IslandNotification>,
     onHomeTabChanged: (String) -> Unit,
+    maxPageHeight: Dp,
     onHeightMeasured: (Dp) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -445,10 +448,16 @@ private fun WidgetHomePage(
     val pagerState = rememberPagerState(pageCount = { pages.size.coerceAtLeast(1) })
     val currentWidgets = pages.getOrNull(pagerState.currentPage).orEmpty()
     val contentHeight = widgetPageContentHeight(currentWidgets)
-    val pageHeight = if (pages.isEmpty()) {
+    val automaticHeight = if (pages.isEmpty()) {
         250.dp
     } else {
         (contentHeight + if (pages.size > 1) 58 else 42).coerceIn(250, 620).dp
+    }
+    val pageHeight = if (settings.widgetPageHeightPercent <= 0f) {
+        automaticHeight.coerceAtMost(maxPageHeight)
+    } else {
+        (maxPageHeight * (settings.widgetPageHeightPercent / 100f))
+            .coerceIn(250.dp, maxPageHeight)
     }
 
     LaunchedEffect(pageHeight) { onHeightMeasured(pageHeight) }

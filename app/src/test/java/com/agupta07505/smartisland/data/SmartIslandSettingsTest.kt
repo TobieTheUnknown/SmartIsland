@@ -41,6 +41,7 @@ class SmartIslandSettingsTest {
         assertEquals(IslandHomeTab.defaultOrder, settings.islandTabOrder)
         assertEquals(true, settings.reopenLastIslandTab)
         assertEquals(emptyMap<Int, WidgetLayoutSpec>(), settings.widgetLayouts)
+        assertEquals(0f, settings.widgetPageHeightPercent)
     }
 
     @Test

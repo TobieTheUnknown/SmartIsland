@@ -4,6 +4,12 @@ All notable changes to Smart Island should be documented in this file.
 
 The format is inspired by Keep a Changelog, and this project uses the GNU General Public License v3.0.
 
+## [5.4.1] - 2026-08-28
+
+### Added
+
+- Widget settings can keep content-driven automatic sizing or define the Widget page height from 30% to 100% of the available display. Full height preserves the Island’s existing side margins and a 12 dp bottom margin.
+
 ## [5.4.0] - 2026-08-28
 
 ### Added

@@ -68,6 +68,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val WidgetIds = stringPreferencesKey("widget_ids")
         val WidgetPages = stringPreferencesKey("widget_pages")
         val WidgetLayouts = stringPreferencesKey("widget_layouts")
+        val WidgetPageHeightPercent = floatPreferencesKey("widget_page_height_percent")
         val IslandTabOrder = stringPreferencesKey("island_tab_order")
         val ReopenLastIslandTab = booleanPreferencesKey("reopen_last_island_tab")
         val WelcomeDialogShown = booleanPreferencesKey("welcome_dialog_shown")
@@ -221,6 +222,11 @@ class SmartIslandSettingsRepository(private val context: Context) {
                 widgetIds = widgetIds.ifEmpty { defaults.widgetIds },
                 widgetPages = widgetPages.ifEmpty { defaults.widgetPages },
                 widgetLayouts = widgetLayouts,
+                widgetPageHeightPercent = prefs[Keys.WidgetPageHeightPercent]
+                    ?.takeIf {
+                        it == 0f || it in SmartIslandSettings.MIN_WIDGET_PAGE_HEIGHT_PERCENT..SmartIslandSettings.MAX_WIDGET_PAGE_HEIGHT_PERCENT
+                    }
+                    ?: defaults.widgetPageHeightPercent,
                 islandTabOrder = islandTabOrder,
                 reopenLastIslandTab = prefs[Keys.ReopenLastIslandTab] ?: defaults.reopenLastIslandTab,
                 welcomeDialogShown = prefs[Keys.WelcomeDialogShown] ?: defaults.welcomeDialogShown,
@@ -442,6 +448,16 @@ class SmartIslandSettingsRepository(private val context: Context) {
             ?: mutableMapOf()
         layouts[id] = value.encode()
         prefs[Keys.WidgetLayouts] = layouts.entries.joinToString(",") { (widgetId, spec) -> "$widgetId:$spec" }
+    }
+    suspend fun setWidgetPageHeightPercent(value: Float) = editSafely { prefs ->
+        prefs[Keys.WidgetPageHeightPercent] = if (value <= 0f) {
+            0f
+        } else {
+            value.coerceIn(
+                SmartIslandSettings.MIN_WIDGET_PAGE_HEIGHT_PERCENT,
+                SmartIslandSettings.MAX_WIDGET_PAGE_HEIGHT_PERCENT
+            )
+        }
     }
     suspend fun setIslandTabOrder(value: List<String>) = editSafely {
         val order = (value + IslandHomeTab.defaultOrder)

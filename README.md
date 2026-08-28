@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Current fork release: v5.4.0</strong>
+  <strong>Current fork release: v5.4.1</strong>
 </p>
 
 <p align="center">
@@ -105,6 +105,7 @@ The project is designed to be 100% transparent, hackable, and privacy-conscious:
 | **Flashlight & Screen Recording** | Active torch toggle card and live screen recording timer overlay. |
 | **App Shortcuts Launcher** | Quick-launch grid with up to 8 pinned apps or auto-filled recent applications. |
 | **Shizuku Freeform Sessions** | Move/resize controls, independent multi-window tracking, edge parking bubbles, Home-to-bubble return, task-ID recovery, tap-to-recall, and long-press-to-fullscreen. |
+| **Native Widget Pages** | Multiple Android widgets per reorderable page, live previews, vertical scrolling, per-widget sizing, and automatic or user-defined Island height up to the available screen area. |
 | **Custom RGB Color Studio** | Fine-grained Red, Green, Blue slider color picker with live Hex preview for all 13 dynamic modes. |
 | **Notch & Layout Presets** | Instant 1-tap calibration for Center Hole, Wide Island, Left Corner, Right Corner, and Compact Pill. |
 | **Precision Sizing Controls** | Millimeter-accurate sliders for Width, Height, X Offset, Y Offset, expanded-panel offset, Corner Radius, and Drop Shadows. |

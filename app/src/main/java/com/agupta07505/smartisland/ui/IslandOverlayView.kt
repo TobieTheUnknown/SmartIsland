@@ -124,6 +124,7 @@ fun IslandOverlayView(
     val displayMetrics = context.resources.displayMetrics
     val density = LocalDensity.current
     val screenWidth = with(density) { displayMetrics.widthPixels.toDp() }
+    val screenHeight = with(density) { displayMetrics.heightPixels.toDp() }
     val screenCenter = screenWidth / 2f
     val expandedWidth = ((displayMetrics.widthPixels / displayMetrics.density) * EXPANDED_WIDTH_RATIO).dp
     val transition = updateTransition(targetState = expanded, label = "islandTransition")
@@ -176,6 +177,8 @@ fun IslandOverlayView(
     } else {
         statusBarHeight.dp
     } + settings.expandedPanelGap.dp
+    val maxExpandedHeight = (screenHeight - expandedTopOffset - EXPANDED_BOTTOM_MARGIN_DP.dp)
+        .coerceAtLeast(MIN_EXPANDED_HEIGHT_DP.dp)
     val isIdleHiding = settings.hideWhenIdle && notifications.isEmpty()
 
     val width by transition.animateDp(transitionSpec = { sizeSpec }, label = "islandWidth") {
@@ -620,6 +623,7 @@ fun IslandOverlayView(
                         onLaunchApp = onLaunchApp,
                         onCollapse = onToggleExpanded,
                         statusBarHeight = statusBarHeight.dp,
+                        maxWidgetPageHeight = maxExpandedHeight,
                         // Each mode owns its natural height. The launcher already
                         // supplies its own loading height and must not impose that
                         // minimum on compact call or battery content.
@@ -875,6 +879,8 @@ private fun SecondaryBubbleContent(
 // Animation specs
 private const val EXPANDED_WIDTH_RATIO = 0.95f
 private const val SWIPE_THRESHOLD_DP = 35f
+private const val EXPANDED_BOTTOM_MARGIN_DP = 12
+private const val MIN_EXPANDED_HEIGHT_DP = 250
 private const val AXIS_LOCK_SLOP_DP = 12f
 private const val AXIS_DOMINANCE_RATIO = 1.35f
 private enum class GestureAxis { Vertical, Horizontal }

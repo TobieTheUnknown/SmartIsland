@@ -24,20 +24,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +62,7 @@ import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
 import com.agupta07505.smartisland.data.WidgetHeight
 import com.agupta07505.smartisland.data.WidgetLayoutSpec
 import com.agupta07505.smartisland.data.WidgetWidth
+import com.agupta07505.smartisland.ui.SliderSettingItem
 import com.agupta07505.smartisland.util.SmartIslandWidgetHost
 import kotlinx.coroutines.launch
 
@@ -83,6 +89,12 @@ fun AndroidWidgetsSettings(
     var pendingId by remember { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
     var pendingPage by remember { mutableIntStateOf(-1) }
     var showWidgetCatalog by remember { mutableStateOf(false) }
+    var localPageHeightPercent by remember(settings.widgetPageHeightPercent) {
+        mutableFloatStateOf(
+            settings.widgetPageHeightPercent.takeIf { it > 0f }
+                ?: SmartIslandSettings.DEFAULT_WIDGET_PAGE_HEIGHT_PERCENT
+        )
+    }
 
     fun save(updated: List<List<Int>>) {
         scope.launch { repository.setWidgetPages(updated) }
@@ -214,6 +226,55 @@ fun AndroidWidgetsSettings(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Hauteur automatique", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Adapte l’Island au contenu de la page.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = settings.widgetPageHeightPercent <= 0f,
+                    onCheckedChange = { automatic ->
+                        scope.launch {
+                            repository.setWidgetPageHeightPercent(
+                                if (automatic) 0f else localPageHeightPercent
+                            )
+                        }
+                    }
+                )
+            }
+
+            if (settings.widgetPageHeightPercent > 0f) {
+                SliderSettingItem(
+                    label = "Hauteur de la page Widgets",
+                    value = localPageHeightPercent,
+                    range = SmartIslandSettings.MIN_WIDGET_PAGE_HEIGHT_PERCENT..
+                        SmartIslandSettings.MAX_WIDGET_PAGE_HEIGHT_PERCENT,
+                    suffix = "%",
+                    step = 1f,
+                    onValueChange = { localPageHeightPercent = it },
+                    onValueChangeFinished = {
+                        scope.launch { repository.setWidgetPageHeightPercent(localPageHeightPercent) }
+                    }
+                )
+                Text(
+                    "100 % remplit l’espace disponible tout en conservant une marge de 12 dp autour du panneau.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
             pages.forEachIndexed { pageIndex, widgetIds ->
                 Card(

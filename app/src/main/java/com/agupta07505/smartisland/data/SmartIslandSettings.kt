@@ -40,6 +40,8 @@ data class SmartIslandSettings(
     val widgetIds: List<Int> = emptyList(),
     val widgetPages: List<List<Int>> = emptyList(),
     val widgetLayouts: Map<Int, WidgetLayoutSpec> = emptyMap(),
+    /** 0 keeps content-driven sizing; otherwise percentage of available screen height. */
+    val widgetPageHeightPercent: Float = 0f,
     val islandTabOrder: List<String> = IslandHomeTab.defaultOrder,
     val reopenLastIslandTab: Boolean = true,
     val welcomeDialogShown: Boolean = false,
@@ -79,6 +81,9 @@ data class SmartIslandSettings(
         // Negative values bring the expanded panel closer to the camera pill.
         const val MIN_EXPANDED_PANEL_GAP = -32f
         const val MAX_EXPANDED_PANEL_GAP = 80f
+        const val MIN_WIDGET_PAGE_HEIGHT_PERCENT = 30f
+        const val MAX_WIDGET_PAGE_HEIGHT_PERCENT = 100f
+        const val DEFAULT_WIDGET_PAGE_HEIGHT_PERCENT = 60f
         const val MIN_CORNER_RADIUS = 8f
         const val MAX_CORNER_RADIUS = 40f
     }
