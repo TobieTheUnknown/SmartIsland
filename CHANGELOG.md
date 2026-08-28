@@ -9,7 +9,7 @@ The format is inspired by Keep a Changelog, and this project uses the GNU Genera
 ### Added
 
 - Pin a notification directly from its expanded card; pinned cards stay first in the Island until unpinned or removed.
-- Snooze a notification locally for 15 minutes, 1 hour, or 4 hours; it returns as a fresh Island alert without relying on the source app.
+- Snooze a notification locally for 15 minutes, 1 hour, or 4 hours; it returns as a fresh Island alert while Smart Island remains running, without relying on the source app.
 - Notification History now records why an incoming notification was absent from the Island: learning-mode exclusion, normal-mode selection, disabled Media tab, or another Smart Island filter.
 - Display the current output route in Media: Bluetooth/wired device name when Android exposes one, otherwise Phone speaker.
 - Added the persistent **Expanded Panel Offset** slider, including negative values to bring the expanded panel closer to the camera pill.
