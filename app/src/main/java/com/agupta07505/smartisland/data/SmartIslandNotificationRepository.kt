@@ -45,7 +45,8 @@ class SmartIslandNotificationRepository : INotificationRepository {
                 val existing = updated[index]
                 updated[index] = notification.copy(
                     icon = notification.icon ?: existing.icon,
-                    largeIcon = notification.largeIcon ?: existing.largeIcon
+                    largeIcon = notification.largeIcon ?: existing.largeIcon,
+                    isPinned = existing.isPinned
                 )
             } else {
                 isNewNotification = true
@@ -77,6 +78,14 @@ class SmartIslandNotificationRepository : INotificationRepository {
 
     override fun removeAllNotifications() {
         _notifications.update { emptyList() }
+    }
+
+    override fun setNotificationPinned(key: String, pinned: Boolean) {
+        _notifications.update { notifications ->
+            notifications.map { notification ->
+                if (notification.key == key) notification.copy(isPinned = pinned) else notification
+            }
+        }
     }
 
     override fun resetTimer() {

@@ -9,9 +9,6 @@ package com.agupta07505.smartisland.ui.expanded
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandNotification
-import com.agupta07505.smartisland.ui.animateFloatWhenAllowed
+import com.agupta07505.smartisland.ui.rememberDecorativeFloat
 
 @Composable
 fun ScreenRecordingExpanded(
@@ -76,26 +73,21 @@ fun ScreenRecordingExpanded(
     val seconds = elapsedSeconds % 60
     val timerText = "%02d:%02d".format(minutes, seconds)
 
-    val infiniteTransition = rememberInfiniteTransition(label = "recordingPulse")
-    val pulseAlpha by infiniteTransition.animateFloatWhenAllowed(
+    val pulseAlpha by rememberDecorativeFloat(
         initialValue = 0.3f,
         targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha",
+        durationMillis = 800,
+        repeatMode = RepeatMode.Reverse,
+        easing = FastOutSlowInEasing,
         idleValue = 0.95f
     )
 
-    val pulseScale by infiniteTransition.animateFloatWhenAllowed(
+    val pulseScale by rememberDecorativeFloat(
         initialValue = 0.9f,
         targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale",
+        durationMillis = 800,
+        repeatMode = RepeatMode.Reverse,
+        easing = FastOutSlowInEasing,
         idleValue = 1f
     )
 

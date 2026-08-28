@@ -4,7 +4,24 @@ All notable changes to Smart Island should be documented in this file.
 
 The format is inspired by Keep a Changelog, and this project uses the GNU General Public License v3.0.
 
-## [5.2.0] - 2026-08-27
+## [5.3.0] - 2026-08-28
+
+### Added
+
+- Pin a notification directly from its expanded card; pinned cards stay first in the Island until unpinned or removed.
+- Snooze a notification locally for 15 minutes, 1 hour, or 4 hours; it returns as a fresh Island alert without relying on the source app.
+- Notification History now records why an incoming notification was absent from the Island: learning-mode exclusion, normal-mode selection, disabled Media tab, or another Smart Island filter.
+- Display the current output route in Media: Bluetooth/wired device name when Android exposes one, otherwise Phone speaker.
+- Added the persistent **Expanded Panel Offset** slider, including negative values to bring the expanded panel closer to the camera pill.
+
+### Changed
+
+- The expanded Island can reopen the last Apps, Media, or Widgets tab; this behaviour is configurable beside tab ordering.
+- A side bubble is now placed at the thumb's release height when a freeform window is parked, rather than at the old window centre.
+- Entering the Island drop zone with a parked bubble gives a single light haptic confirmation before it is removed.
+- In-app update, contributor, commit and repository links now point to the maintained `TobieTheUnknown/SmartIsland` fork.
+
+## [5.2.0] - 2026-08-28
 
 ### Added
 
@@ -19,7 +36,7 @@ The format is inspired by Keep a Changelog, and this project uses the GNU Genera
 
 - Opening or acting on one notification advances to the next card; unrelated notifications remain persistent. Active media notifications remain available when their app is opened and can be dismissed after playback stops.
 - Horizontal and vertical gestures lock to their dominant axis to avoid accidental page changes, notification dismissals, and media seeking.
-- Widget hosting and continuous visual effects pause when they are not visible, the screen is off, or battery saver is active.
+- Widget hosting and continuous visual effects pause when they are not visible, the screen is off, or battery saver is active. Persistent decorative loops are capped at 30 fps instead of following 120 Hz displays.
 - Freeform resize commands use a conflated, rate-limited stream with an exact final update; waveform paths use density-aware sampling to reduce draw work on high-density screens.
 - Release builds now include resource shrinking, R8 optimization, and a corrected baseline startup profile.
 
@@ -29,6 +46,9 @@ The format is inspired by Keep a Changelog, and this project uses the GNU Genera
 - Removed duplicate media entries from notification history and allowed stale, stopped media sessions to be dismissed while preserving their ability to return when playback resumes.
 - Kept freeform handles aligned with the focused window and reachable after minimizing, Home, idle periods, or switching between several freeform tasks.
 - Preserved every parked bubble when multiple windows are open. A real Home now recreates all bubble-origin windows locally without recursive Shizuku Home calls; manually parking one task refocuses its sibling atomically.
+- Parked app bubbles can be dragged directly onto the Island to remove the freeform control without killing the underlying task.
+- Persisted exact dismissed-notification snapshots across listener restarts and APK updates, while allowing a genuinely reposted notification with the same key to return.
+- Hiding media notifications now also removes the Media tab from the expanded Island while preserving its configured position for later reactivation.
 - Restored the app list in Apps & Notifications, the expanded navigation pills, functional notification actions, and next-notification behavior after quick actions.
 
 ## [5.1.0] - 2026-08-22

@@ -48,11 +48,11 @@ class IslandViewModel(
         foregroundPackage
     ) { list, fgPkg ->
         if (fgPkg.isNullOrEmpty()) {
-            list
+            list.sortedByDescending { it.isPinned }
         } else {
             list.filterNot { notif ->
                 notif.mode == IslandMode.Music && notif.packageName == fgPkg
-            }
+            }.sortedByDescending { it.isPinned }
         }
     }.stateIn(
         scope = viewModelScope,
@@ -240,6 +240,23 @@ class IslandViewModel(
         } else {
             collapse()
         }
+    }
+
+    fun toggleNotificationPinned(key: String) {
+        val notification = visibleNotifications.value.firstOrNull { it.key == key } ?: return
+        notificationRepo.setNotificationPinned(key, !notification.isPinned)
+        resetAutoCollapseTimer()
+    }
+
+    fun snoozeNotification(key: String, durationMillis: Long) {
+        val notification = visibleNotifications.value.firstOrNull { it.key == key } ?: return
+        notificationRepo.removeNotification(key)
+        selectedIndex.value = selectedIndex.value.coerceIn(0, (visibleNotifications.value.size - 1).coerceAtLeast(0))
+        viewModelScope.launch {
+            delay(durationMillis)
+            notificationRepo.postNotification(notification.copy(isPinned = false), autoExpand = true)
+        }
+        if (visibleNotifications.value.isEmpty()) collapse() else resetAutoCollapseTimer()
     }
 
     companion object {

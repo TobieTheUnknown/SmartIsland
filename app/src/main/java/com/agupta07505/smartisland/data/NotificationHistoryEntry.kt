@@ -23,6 +23,8 @@ data class NotificationHistoryEntry(
     val channelId: String? = null,
     val mode: String = "Notification",
     val actionTitles: List<String> = emptyList(),
+    /** Explains why a notification was shown or intentionally absent from the Island. */
+    val islandDisposition: String = "Shown in Smart Island",
     val wasOpened: Boolean = false,
     val wasDismissed: Boolean = false
 )

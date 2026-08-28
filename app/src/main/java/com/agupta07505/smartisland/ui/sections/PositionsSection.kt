@@ -78,6 +78,9 @@ fun PositionsSection(
     var localHeight by remember(settings.height) { mutableFloatStateOf(settings.height) }
     var localXOffset by remember(settings.xOffset) { mutableFloatStateOf(settings.xOffset) }
     var localYOffset by remember(settings.yOffset) { mutableFloatStateOf(settings.yOffset) }
+    var localExpandedPanelGap by remember(settings.expandedPanelGap) {
+        mutableFloatStateOf(settings.expandedPanelGap)
+    }
     var localCornerRadius by remember(settings.cornerRadius) { mutableFloatStateOf(settings.cornerRadius) }
 
     // Dynamically calculate responsive notch coordinates for the current device screen
@@ -309,6 +312,17 @@ fun PositionsSection(
                     range = SmartIslandSettings.MIN_Y_OFFSET..SmartIslandSettings.MAX_Y_OFFSET,
                     onValueChange = { localYOffset = it },
                     onValueChangeFinished = { scope.launch { repository.setYOffset(localYOffset) } }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+                SliderSettingItem(
+                    label = "Expanded Panel Offset",
+                    value = localExpandedPanelGap,
+                    range = SmartIslandSettings.MIN_EXPANDED_PANEL_GAP..SmartIslandSettings.MAX_EXPANDED_PANEL_GAP,
+                    onValueChange = { localExpandedPanelGap = it },
+                    onValueChangeFinished = {
+                        scope.launch { repository.setExpandedPanelGap(localExpandedPanelGap) }
+                    }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
 

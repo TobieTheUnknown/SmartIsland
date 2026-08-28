@@ -820,6 +820,7 @@ private fun NotificationDetailDialog(
                     DetailFieldItem(label = "Channel ID", value = entry.channelId)
                 }
                 DetailFieldItem(label = "Island Mode", value = entry.mode)
+                DetailFieldItem(label = "Smart Island", value = entry.islandDisposition)
                 if (entry.actionTitles.isNotEmpty()) {
                     DetailFieldItem(label = "Action Buttons", value = entry.actionTitles.joinToString(", "))
                 }

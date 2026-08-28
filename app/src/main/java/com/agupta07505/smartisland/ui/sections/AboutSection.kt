@@ -474,7 +474,7 @@ fun AboutSection(
                         value = repoStats?.stars?.toString() ?: "—",
                         tint = Color(0xFFF59E0B),
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland"))
                             context.startActivity(intent)
                         }
                     )
@@ -484,7 +484,7 @@ fun AboutSection(
                         value = repoStats?.forks?.toString() ?: "—",
                         tint = Color(0xFF38BDF8),
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland/fork"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland/fork"))
                             context.startActivity(intent)
                         }
                     )
@@ -494,7 +494,7 @@ fun AboutSection(
                         value = repoStats?.openIssues?.toString() ?: "—",
                         tint = Color(0xFFEF4444),
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland/issues"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland/issues"))
                             context.startActivity(intent)
                         }
                     )
@@ -504,7 +504,7 @@ fun AboutSection(
                         value = repoStats?.licenseName ?: "GPL-3.0",
                         tint = Color(0xFF10B981),
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland/blob/main/LICENSE"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland/blob/main/LICENSE"))
                             context.startActivity(intent)
                         }
                     )
@@ -561,7 +561,7 @@ fun AboutSection(
 
                     OutlinedButton(
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland/blob/main/CONTRIBUTING.md"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland/blob/main/CONTRIBUTING.md"))
                             context.startActivity(intent)
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -587,13 +587,13 @@ fun AboutSection(
                 } else {
                     ContributorChip(
                         contributor = GitHubContributor(
-                            login = "agupta07505",
+                            login = "TobieTheUnknown",
                             avatarUrl = "",
-                            htmlUrl = "https://github.com/agupta07505",
+                            htmlUrl = "https://github.com/TobieTheUnknown",
                             contributions = 100
                         )
                     ) {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505"))
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown"))
                         context.startActivity(intent)
                     }
                 }
@@ -748,7 +748,7 @@ fun AboutSection(
                     icon = Icons.Rounded.Lock,
                     iconTint = Color(0xFF10B981),
                     onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland/blob/main/PRIVACY.md"))
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland/blob/main/PRIVACY.md"))
                         runCatchingLogged("AboutSection", "Failed to open Privacy Policy") {
                             context.startActivity(intent)
                         } ?: Toast.makeText(context, "Cannot open link", Toast.LENGTH_SHORT).show()
@@ -762,7 +762,7 @@ fun AboutSection(
                     icon = Icons.Rounded.Description,
                     iconTint = Color(0xFFF59E0B),
                     onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland/blob/main/TERMS.md"))
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland/blob/main/TERMS.md"))
                         runCatchingLogged("AboutSection", "Failed to open Terms of Use") {
                             context.startActivity(intent)
                         } ?: Toast.makeText(context, "Cannot open link", Toast.LENGTH_SHORT).show()
@@ -776,7 +776,7 @@ fun AboutSection(
                     icon = Icons.Rounded.Code,
                     iconTint = Color(0xFFA855F7),
                     onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505/SmartIsland"))
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown/SmartIsland"))
                         runCatchingLogged("AboutSection", "Failed to open Open Source link") {
                             context.startActivity(intent)
                         } ?: Toast.makeText(context, "Cannot open link", Toast.LENGTH_SHORT).show()
@@ -817,7 +817,7 @@ fun AboutSection(
                         icon = { GithubIcon(tint = MaterialTheme.colorScheme.onSurface) },
                         label = "GitHub",
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/agupta07505"))
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TobieTheUnknown"))
                             runCatchingLogged("AboutSection", "Failed to open GitHub profile") {
                                 context.startActivity(intent)
                             } ?: Toast.makeText(context, "Cannot open link", Toast.LENGTH_SHORT).show()

@@ -89,6 +89,8 @@ fun OverlayIsland(
         onPageSelected = { index -> viewModel.setSelectedNotificationIndex(index) },
         onOpenNotification = onOpenNotification,
         onNotificationActionCompleted = { key -> viewModel.completeNotificationAction(key) },
+        onNotificationPinned = { key -> viewModel.toggleNotificationPinned(key) },
+        onNotificationSnoozed = { key, durationMillis -> viewModel.snoozeNotification(key, durationMillis) },
         onLaunchApp = onLaunchApp,
         onToggleExpanded = { viewModel.toggleExpanded() },
         onDismissNotification = { key -> viewModel.dismissNotification(key) },

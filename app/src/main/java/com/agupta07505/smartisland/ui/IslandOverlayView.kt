@@ -94,6 +94,8 @@ fun IslandOverlayView(
     onPageSelected: (Int) -> Unit,
     onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
     onNotificationActionCompleted: (String) -> Unit,
+    onNotificationPinned: (String) -> Unit,
+    onNotificationSnoozed: (String, Long) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
     onToggleExpanded: () -> Unit,
     onDismissNotification: (String) -> Unit,
@@ -172,7 +174,7 @@ fun IslandOverlayView(
         statusBarHeight.dp.coerceAtLeast(circleSize + compactGap)
     } else {
         statusBarHeight.dp
-    }
+    } + settings.expandedPanelGap.dp
     val isIdleHiding = settings.hideWhenIdle && notifications.isEmpty()
 
     val width by transition.animateDp(transitionSpec = { sizeSpec }, label = "islandWidth") {
@@ -229,18 +231,20 @@ fun IslandOverlayView(
     val activeMode = activeNotification?.mode ?: IslandMode.Empty
     var expandedHomeTab by remember { mutableStateOf(IslandHomeTab.Home.id) }
     var expandedAppsPageVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded) {
+    LaunchedEffect(expanded, settings.mediaNotificationsEnabled) {
         if (expanded) {
-            expandedHomeTab = if (activeMode == IslandMode.Music) {
+            expandedHomeTab = if (activeMode == IslandMode.Music && settings.mediaNotificationsEnabled) {
                 IslandHomeTab.Media.id
             } else {
                 IslandHomeTab.Home.id
             }
         }
     }
-    LaunchedEffect(expanded, selectedIndex) {
-        if (expanded && activeMode == IslandMode.Music) {
+    LaunchedEffect(expanded, selectedIndex, settings.mediaNotificationsEnabled) {
+        if (expanded && activeMode == IslandMode.Music && settings.mediaNotificationsEnabled) {
             expandedHomeTab = IslandHomeTab.Media.id
+        } else if (!settings.mediaNotificationsEnabled && expandedHomeTab == IslandHomeTab.Media.id) {
+            expandedHomeTab = IslandHomeTab.Home.id
         }
     }
 
@@ -610,6 +614,8 @@ fun IslandOverlayView(
                         onPageSelected = onPageSelected,
                         onOpenNotification = onOpenNotification,
                         onNotificationActionCompleted = onNotificationActionCompleted,
+                        onNotificationPinned = onNotificationPinned,
+                        onNotificationSnoozed = onNotificationSnoozed,
                         onLaunchApp = onLaunchApp,
                         onCollapse = onToggleExpanded,
                         statusBarHeight = statusBarHeight.dp,

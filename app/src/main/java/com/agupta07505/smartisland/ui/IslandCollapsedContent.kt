@@ -13,10 +13,6 @@ import com.agupta07505.smartisland.ui.components.DottedRing
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -365,26 +361,21 @@ internal fun BatteryCollapsedGlyph(notification: IslandNotification?, settings: 
         else -> Color(settings.batteryColor)
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "batteryPulse")
-    val pulseScale by infiniteTransition.animateFloatWhenAllowed(
+    val pulseScale by rememberDecorativeFloat(
         initialValue = 0.9f,
         targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "batteryScale",
+        durationMillis = 1000,
+        repeatMode = RepeatMode.Reverse,
+        easing = FastOutSlowInEasing,
         idleValue = 1f
     )
 
-    val rotationAngle by infiniteTransition.animateFloatWhenAllowed(
+    val rotationAngle by rememberDecorativeFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "dottedRingRotation",
+        durationMillis = 8000,
+        repeatMode = RepeatMode.Restart,
+        easing = LinearEasing,
         idleValue = 0f
     )
 
@@ -493,26 +484,22 @@ private fun AudioVisualizer(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val allowContinuousAnimations = LocalContinuousAnimationsEnabled.current
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val infiniteTransition = rememberInfiniteTransition(label = "audio_visualizer")
-        
         val heights = listOf(0.3f to 0.9f, 0.5f to 1.0f, 0.2f to 0.7f)
         
         heights.forEachIndexed { index, (min, max) ->
-            val heightFraction by if (isPlaying && allowContinuousAnimations) {
-                infiniteTransition.animateFloat(
+            val heightFraction by if (isPlaying) {
+                rememberDecorativeFloat(
                     initialValue = min,
                     targetValue = max,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 350 + index * 80, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                    label = "bar_$index"
+                    durationMillis = 350 + index * 80,
+                    repeatMode = RepeatMode.Reverse,
+                    easing = FastOutSlowInEasing,
+                    idleValue = min
                 )
             } else {
                 remember { mutableStateOf(min) }
@@ -800,16 +787,12 @@ private fun DownloadUploadCollapsedRight(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "downloadUploadAnim")
-
-    val motionFraction by infiniteTransition.animateFloatWhenAllowed(
+    val motionFraction by rememberDecorativeFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "arrowFlow",
+        durationMillis = 1400,
+        repeatMode = RepeatMode.Restart,
+        easing = LinearEasing,
         idleValue = 0.5f
     )
 
@@ -849,15 +832,12 @@ private fun DownloadUploadCollapsedRight(
 
 @Composable
 internal fun ScreenRecordingCollapsedGlyph(settings: SmartIslandSettings = SmartIslandSettings.Default) {
-    val infiniteTransition = rememberInfiniteTransition(label = "collapsedRecordingPulse")
-    val pulseAlpha by infiniteTransition.animateFloatWhenAllowed(
+    val pulseAlpha by rememberDecorativeFloat(
         initialValue = 0.4f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha",
+        durationMillis = 800,
+        repeatMode = RepeatMode.Reverse,
+        easing = LinearEasing,
         idleValue = 1f
     )
 
@@ -883,15 +863,12 @@ internal fun ScreenRecordingCollapsedGlyph(settings: SmartIslandSettings = Smart
 @Composable
 internal fun TimerCollapsedGlyph(notification: IslandNotification?, settings: SmartIslandSettings = SmartIslandSettings.Default) {
     val timerColor = Color(settings.timerColor)
-    val infiniteTransition = rememberInfiniteTransition(label = "timerPulse")
-    val pulseScale by infiniteTransition.animateFloatWhenAllowed(
+    val pulseScale by rememberDecorativeFloat(
         initialValue = 0.92f,
         targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "timerPulseScale",
+        durationMillis = 1000,
+        repeatMode = RepeatMode.Reverse,
+        easing = FastOutSlowInEasing,
         idleValue = 1f
     )
 
@@ -919,15 +896,12 @@ internal fun TimerCollapsedGlyph(notification: IslandNotification?, settings: Sm
 @Composable
 internal fun StopwatchCollapsedGlyph(notification: IslandNotification?, settings: SmartIslandSettings = SmartIslandSettings.Default) {
     val stopwatchColor = Color(settings.stopwatchColor)
-    val infiniteTransition = rememberInfiniteTransition(label = "stopwatchRotate")
-    val rotation by infiniteTransition.animateFloatWhenAllowed(
+    val rotation by rememberDecorativeFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "stopwatchRot",
+        durationMillis = 4000,
+        repeatMode = RepeatMode.Restart,
+        easing = LinearEasing,
         idleValue = 0f
     )
 

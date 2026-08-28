@@ -22,6 +22,7 @@ interface INotificationRepository {
     fun removeNotification(key: String)
     fun removeNotificationsForPackage(packageName: String)
     fun removeAllNotifications()
+    fun setNotificationPinned(key: String, pinned: Boolean)
     fun resetTimer()
     fun sendCommand(command: SmartIslandCommand)
     fun showDemo(mode: IslandMode)

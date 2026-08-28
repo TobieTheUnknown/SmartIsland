@@ -27,7 +27,7 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
     companion object {
         private const val TAG = "NotificationHistoryDb"
         private const val DATABASE_NAME = "smart_island_notification_history.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
 
         const val TABLE_HISTORY = "notification_history"
         const val COL_ID = "_id"
@@ -42,6 +42,7 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
         const val COL_CHANNEL_ID = "channel_id"
         const val COL_MODE = "mode"
         const val COL_ACTIONS_JSON = "actions_json"
+        const val COL_ISLAND_DISPOSITION = "island_disposition"
         const val COL_WAS_OPENED = "was_opened"
         const val COL_WAS_DISMISSED = "was_dismissed"
     }
@@ -62,6 +63,7 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
                 $COL_CHANNEL_ID TEXT,
                 $COL_MODE TEXT NOT NULL,
                 $COL_ACTIONS_JSON TEXT,
+                $COL_ISLAND_DISPOSITION TEXT NOT NULL DEFAULT 'Shown in Smart Island',
                 $COL_WAS_OPENED INTEGER DEFAULT 0,
                 $COL_WAS_DISMISSED INTEGER DEFAULT 0
             )
@@ -102,6 +104,11 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
                 """.trimIndent()
             )
         }
+        if (oldVersion < 4) {
+            db.execSQL(
+                "ALTER TABLE $TABLE_HISTORY ADD COLUMN $COL_ISLAND_DISPOSITION TEXT NOT NULL DEFAULT 'Shown in Smart Island'"
+            )
+        }
     }
 
     fun insertEntry(entry: NotificationHistoryEntry): Long {
@@ -127,6 +134,7 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
                 put(COL_CHANNEL_ID, entry.channelId)
                 put(COL_MODE, entry.mode)
                 put(COL_ACTIONS_JSON, JSONArray(entry.actionTitles).toString())
+                put(COL_ISLAND_DISPOSITION, entry.islandDisposition)
                 put(COL_WAS_OPENED, if (entry.wasOpened) 1 else 0)
                 put(COL_WAS_DISMISSED, if (entry.wasDismissed) 1 else 0)
             }
@@ -228,6 +236,8 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
             channelId = cursor.getString(cursor.getColumnIndexOrThrow(COL_CHANNEL_ID)),
             mode = cursor.getString(cursor.getColumnIndexOrThrow(COL_MODE)) ?: "Notification",
             actionTitles = actionsList,
+            islandDisposition = cursor.getString(cursor.getColumnIndexOrThrow(COL_ISLAND_DISPOSITION))
+                ?: "Shown in Smart Island",
             wasOpened = cursor.getInt(cursor.getColumnIndexOrThrow(COL_WAS_OPENED)) == 1,
             wasDismissed = cursor.getInt(cursor.getColumnIndexOrThrow(COL_WAS_DISMISSED)) == 1
         )

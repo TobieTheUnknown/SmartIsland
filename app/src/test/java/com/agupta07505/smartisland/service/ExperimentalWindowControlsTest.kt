@@ -53,4 +53,38 @@ class ExperimentalWindowControlsTest {
             ExperimentalWindowControls.resolveMoveTarget(444, 200, windowWidth, screenWidth, push, islandHalfWidth)
         )
     }
+
+    @Test
+    fun parkedBubbleOnlyDismissesInsideIslandDropZone() {
+        assertEquals(
+            true,
+            ExperimentalWindowControls.isBubbleOverIsland(
+                rawX = 672f,
+                rawY = 120f,
+                screenWidth = 1344,
+                islandBottomPx = 300,
+                islandHalfWidthPx = 450
+            )
+        )
+        assertEquals(
+            false,
+            ExperimentalWindowControls.isBubbleOverIsland(
+                rawX = 100f,
+                rawY = 120f,
+                screenWidth = 1344,
+                islandBottomPx = 300,
+                islandHalfWidthPx = 450
+            )
+        )
+        assertEquals(
+            false,
+            ExperimentalWindowControls.isBubbleOverIsland(
+                rawX = 672f,
+                rawY = 600f,
+                screenWidth = 1344,
+                islandBottomPx = 300,
+                islandHalfWidthPx = 450
+            )
+        )
+    }
 }

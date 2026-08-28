@@ -263,8 +263,16 @@ class ExperimentalWindowControls(
                     if (!moved) view.performClick()
                     when {
                         moved && moveTarget == MoveTarget.Island -> backgroundActiveTask()
-                        moved && moveTarget == MoveTarget.Left -> parkActiveTask(onLeft = true)
-                        moved && moveTarget == MoveTarget.Right -> parkActiveTask(onLeft = false)
+                        moved && moveTarget == MoveTarget.Left -> parkActiveTask(
+                            onLeft = true,
+                            // The bubble is placed where the thumb releases the handle, not at
+                            // the former centre of the window.
+                            centerY = event.rawY.roundToInt()
+                        )
+                        moved && moveTarget == MoveTarget.Right -> parkActiveTask(
+                            onLeft = false,
+                            centerY = event.rawY.roundToInt()
+                        )
                         !moved && now - lastTapUp <= DOUBLE_TAP_TIMEOUT_MS -> {
                             lastTapUp = 0L
                             minimizeControls()
@@ -393,10 +401,20 @@ class ExperimentalWindowControls(
                     activate(taskId, restoreBounds, packageName, ParkingSlot(parked.onLeft, parked.centerY))
                 }
             }
-            installParkedHandleGesture(view, onLeft, centerY) { side, y ->
-                parkedTask.onLeft = side
-                parkedTask.centerY = y
-            }
+            installParkedHandleGesture(
+                view = view,
+                initialOnLeft = onLeft,
+                initialCenterY = centerY,
+                onPositionSettled = { side, y ->
+                    parkedTask.onLeft = side
+                    parkedTask.centerY = y
+                },
+                onDismissed = {
+                    parkedTasks.remove(taskId)
+                    trackedWindows.remove(taskId)
+                    removeView(view)
+                }
+            )
             addView(view, sideHandleParams(onLeft, centerY))
         }
         parkedTask = ParkedTask(taskId, packageName, restoreBounds, sideHandle, onLeft, centerY)
@@ -445,13 +463,15 @@ class ExperimentalWindowControls(
         view: View,
         initialOnLeft: Boolean,
         initialCenterY: Int,
-        onPositionSettled: (Boolean, Int) -> Unit
+        onPositionSettled: (Boolean, Int) -> Unit,
+        onDismissed: () -> Unit
     ) {
         var downX = 0f
         var downY = 0f
         var moved = false
         var onLeft = initialOnLeft
         var centerY = initialCenterY
+        var wasOverIsland = false
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -469,11 +489,38 @@ class ExperimentalWindowControls(
                     moved = true
                     centerY = event.rawY.roundToInt()
                     updateView(view, floatingBubbleParams(event.rawX.roundToInt(), centerY))
+                    val overIsland = isBubbleOverIsland(
+                        event.rawX,
+                        event.rawY,
+                        screenBounds().width(),
+                        ISLAND_BUBBLE_DROP_BOTTOM_DP.dp,
+                        ISLAND_TARGET_HALF_WIDTH_DP.dp
+                    )
+                    if (overIsland && !wasOverIsland) {
+                        view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    wasOverIsland = overIsland
+                    view.alpha = if (overIsland) 0.62f else 1f
+                    view.scaleX = if (overIsland) 0.82f else 1f
+                    view.scaleY = if (overIsland) 0.82f else 1f
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    view.alpha = 1f
+                    view.scaleX = 1f
+                    view.scaleY = 1f
+                    wasOverIsland = false
                     if (!moved) {
                         view.performClick()
+                    } else if (isBubbleOverIsland(
+                            event.rawX,
+                            event.rawY,
+                            screenBounds().width(),
+                            ISLAND_BUBBLE_DROP_BOTTOM_DP.dp,
+                            ISLAND_TARGET_HALF_WIDTH_DP.dp
+                        )
+                    ) {
+                        onDismissed()
                     } else {
                         onLeft = event.rawX < screenBounds().width() / 2f
                         centerY = event.rawY.roundToInt()
@@ -482,7 +529,15 @@ class ExperimentalWindowControls(
                     }
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_CANCEL -> {
+                    view.alpha = 1f
+                    view.scaleX = 1f
+                    view.scaleY = 1f
+                    wasOverIsland = false
+                    updateView(view, sideHandleParams(onLeft, centerY))
+                    onPositionSettled(onLeft, centerY)
+                    true
+                }
                 else -> false
             }
         }
@@ -691,6 +746,15 @@ class ExperimentalWindowControls(
             }
         }
 
+        fun isBubbleOverIsland(
+            rawX: Float,
+            rawY: Float,
+            screenWidth: Int,
+            islandBottomPx: Int,
+            islandHalfWidthPx: Int
+        ): Boolean = rawY in 0f..islandBottomPx.toFloat() &&
+            abs(rawX - screenWidth / 2f) <= islandHalfWidthPx
+
         const val TAG = "WindowControls"
         const val HANDLE_WIDTH_DP = 70
         const val HANDLE_HEIGHT_DP = 18
@@ -706,6 +770,7 @@ class ExperimentalWindowControls(
         const val PARKED_HANDLE_TOUCH_SLOP_DP = 8
         const val EDGE_PUSH_DP = 28
         const val ISLAND_TARGET_HALF_WIDTH_DP = 150
+        const val ISLAND_BUBBLE_DROP_BOTTOM_DP = 110
         const val MIN_WIDTH_DP = 240
         const val MIN_HEIGHT_DP = 260
         const val DOUBLE_TAP_TIMEOUT_MS = 350L

@@ -385,6 +385,15 @@ fun MusicExpanded(
                     overflow = TextOverflow.Ellipsis,
                     fontSize = 12.sp
                 )
+                notification?.mediaRoute?.let { route ->
+                    Text(
+                        route,
+                        color = Color.White.copy(alpha = 0.62f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 10.sp
+                    )
+                }
             }
         }
         Spacer(Modifier.height(7.dp))

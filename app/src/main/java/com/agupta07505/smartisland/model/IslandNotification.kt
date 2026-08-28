@@ -26,7 +26,9 @@ data class IslandNotification(
     val mediaPositionMs: Long? = null,
     val mediaDurationMs: Long? = null,
     val mediaIsPlaying: Boolean = false,
+    val mediaRoute: String? = null,
     val mediaToken: android.media.session.MediaSession.Token? = null,
+    val isPinned: Boolean = false,
     val mode: IslandMode = IslandMode.Notification,
     val contentIntent: PendingIntent? = null
 ) {

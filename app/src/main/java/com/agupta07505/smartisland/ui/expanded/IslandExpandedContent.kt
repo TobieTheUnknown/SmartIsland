@@ -88,6 +88,8 @@ fun IslandExpandedContent(
     onPageSelected: (Int) -> Unit,
     onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
     onNotificationActionCompleted: (String) -> Unit,
+    onNotificationPinned: (String) -> Unit,
+    onNotificationSnoozed: (String, Long) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
     onCollapse: () -> Unit,
     statusBarHeight: Dp,
@@ -308,6 +310,8 @@ fun IslandExpandedContent(
                                 onOpenNotification = { mode -> onOpenNotification(notification, mode) },
                                 onCollapse = onCollapse,
                                 onActionCompleted = { onNotificationActionCompleted(notification.key) },
+                                onPinned = { onNotificationPinned(notification.key) },
+                                onSnoozed = { durationMillis -> onNotificationSnoozed(notification.key, durationMillis) },
                                 showActions = settings.showNotificationActions,
                                 settings = settings,
                                 onReplyStateChanged = onReplyStateChanged
@@ -610,7 +614,10 @@ private fun IslandHomeTabs(
     notifications: List<IslandNotification>,
     onTabSelected: (String) -> Unit
 ) {
-    val tabs = settings.islandTabOrder.mapNotNull(IslandHomeTab::fromId)
+    val tabs = IslandHomeTab.visibleOrder(
+        order = settings.islandTabOrder,
+        mediaEnabled = settings.mediaNotificationsEnabled
+    )
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.Center,

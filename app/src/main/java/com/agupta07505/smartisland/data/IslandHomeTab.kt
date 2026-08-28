@@ -14,5 +14,9 @@ enum class IslandHomeTab(val id: String, val label: String) {
     companion object {
         val defaultOrder = entries.map { it.id }
         fun fromId(id: String): IslandHomeTab? = entries.firstOrNull { it.id == id }
+
+        fun visibleOrder(order: List<String>, mediaEnabled: Boolean): List<IslandHomeTab> =
+            order.mapNotNull(::fromId)
+                .filter { mediaEnabled || it != Media }
     }
 }

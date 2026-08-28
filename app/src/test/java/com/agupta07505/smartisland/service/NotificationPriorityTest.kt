@@ -196,4 +196,17 @@ class NotificationPriorityTest {
         val notification = mockk<Notification>()
         assertFalse(service.shouldBeIslandOnly(notification, IslandMode.Music))
     }
+
+    @Test
+    fun dismissedSnapshotEncodingRoundTripsComplexAndroidKey() {
+        val key = "0|org.telegram.messenger|270653179|null|10304"
+        val postTime = 1_787_810_405_281L
+        val encoded = SmartIslandNotificationListenerService.encodeDismissedSnapshot(key, postTime)
+
+        assertEquals(
+            key to postTime,
+            SmartIslandNotificationListenerService.decodeDismissedSnapshot(encoded)
+        )
+        assertEquals(null, SmartIslandNotificationListenerService.decodeDismissedSnapshot("malformed"))
+    }
 }

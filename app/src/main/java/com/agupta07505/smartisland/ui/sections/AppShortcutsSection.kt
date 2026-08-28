@@ -117,6 +117,13 @@ fun AppShortcutsSection(
                     onOrderChanged = { order -> scope.launch { repository.setIslandTabOrder(order) } }
                 )
 
+                LauncherBehaviorToggle(
+                    title = "Reopen last Island tab",
+                    subtitle = "Return to Apps, Media, or Widgets where you last left it instead of always opening Apps.",
+                    checked = settings.reopenLastIslandTab,
+                    onCheckedChange = { scope.launch { repository.setReopenLastIslandTab(it) } }
+                )
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
                 Row(

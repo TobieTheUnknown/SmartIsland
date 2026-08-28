@@ -12,8 +12,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.model.IslandNotification
-import com.agupta07505.smartisland.ui.animateFloatWhenAllowed
+import com.agupta07505.smartisland.ui.rememberDecorativeFloat
 import com.agupta07505.smartisland.ui.components.DottedRing
 import com.agupta07505.smartisland.util.runCatchingLogged
 
@@ -91,26 +89,21 @@ fun BatteryExpanded(
         )
     }
 
-    val flowTransition = rememberInfiniteTransition(label = "electricFlow")
-    val flowOffset by flowTransition.animateFloatWhenAllowed(
+    val flowOffset by rememberDecorativeFloat(
         initialValue = 0f,
         targetValue = 1000f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "flowOffset",
+        durationMillis = 5000,
+        repeatMode = RepeatMode.Restart,
+        easing = LinearEasing,
         idleValue = 0f
     )
 
-    val rotationAngle by flowTransition.animateFloatWhenAllowed(
+    val rotationAngle by rememberDecorativeFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "dottedRingRotation",
+        durationMillis = 8000,
+        repeatMode = RepeatMode.Restart,
+        easing = LinearEasing,
         idleValue = 0f
     )
 

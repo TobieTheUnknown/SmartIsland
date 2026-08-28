@@ -14,6 +14,8 @@ import com.agupta07505.smartisland.util.runCatchingLogged
 import com.agupta07505.smartisland.util.runSuspendCatchingLogged
 import com.agupta07505.smartisland.util.toIslandMode
 import android.app.Notification
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.MediaMetadata
@@ -53,6 +55,8 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
     private val suppressedKeys = ConcurrentHashMap<String, Long>()
     /** A stopped player the user dismissed stays local-hidden until it genuinely plays again. */
     private val dismissedStoppedMediaPackages = ConcurrentHashMap.newKeySet<String>()
+    /** Exact active snapshots hidden by the user; survives listener restarts and APK updates. */
+    private val dismissedActiveNotifications = ConcurrentHashMap<String, Long>()
     @Volatile private var currentSettings = SmartIslandSettings.Default
     private val coroutineExceptionHandler = CoroutineExceptionHandler { _, error ->
         android.util.Log.e(TAG, "Unhandled notification-listener coroutine failure", error)
@@ -73,6 +77,14 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 .getStringSet(MEDIA_DISMISS_PACKAGES_KEY, emptySet())
                 .orEmpty()
         )
+        getSharedPreferences(ACTIVE_DISMISS_PREFS, MODE_PRIVATE)
+            .getStringSet(ACTIVE_DISMISS_KEYS, emptySet())
+            .orEmpty()
+            .forEach { encoded ->
+                decodeDismissedSnapshot(encoded)?.let { (key, postTime) ->
+                    dismissedActiveNotifications[key] = postTime
+                }
+            }
         serviceScope.launch {
             runSuspendCatchingLogged(TAG, "Settings collector failed") {
                 repository.settings.collect { settings ->
@@ -135,6 +147,10 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         runCatchingLogged(TAG, "onNotificationPosted callback failed") {
         if (sbn.packageName == packageName) return@runCatchingLogged
+        if (isPersistentlyDismissed(sbn)) {
+            android.util.Log.d(TAG, "Keeping previously dismissed snapshot out of Island: ${sbn.key}")
+            return@runCatchingLogged
+        }
 
         val notification = sbn.notification
 
@@ -192,11 +208,21 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
 
         serviceScope.launch {
             runSuspendCatchingLogged(TAG, "NotificationPosted async failed") {
-                if (shouldSuppressFromIsland(sbn)) return@runSuspendCatchingLogged
-
                 val settings = repository.settings.first()
                 currentSettings = settings
                 if (!settings.enabled) return@runSuspendCatchingLogged
+
+                val mode = sbn.notification.toIslandMode(
+                    sbn,
+                    settings.liveActivitiesEnabled,
+                    settings.navigationEnabled,
+                    settings.deviceType
+                )
+                val absenceReason = islandAbsenceReason(sbn, settings, mode)
+                if (absenceReason != null) {
+                    recordAbsentFromIsland(sbn, mode, absenceReason)
+                    return@runSuspendCatchingLogged
+                }
 
                 android.util.Log.d(TAG, "Processing island-only async: key=${sbn.key}")
                 handleNotificationPosted(sbn, settings)
@@ -232,6 +258,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 // Removed by posting app, user, or framework timeout.
                 android.util.Log.d(TAG, "Genuinely removed, cleaning up: ${sbn.key}")
                 clearSuppressed(sbn.key)
+                clearPersistentlyDismissed(sbn.key)
                 notificationRepository.removeNotification(sbn.key)
             }
             pendingRemovals.remove(sbn.key)
@@ -263,6 +290,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
 
                 android.util.Log.d(TAG, "Removing from island repo: ${sbn.key}")
                 clearSuppressed(sbn.key)
+                clearPersistentlyDismissed(sbn.key)
                 notificationRepository.removeNotification(sbn.key)
             }
             pendingRemovals.remove(sbn.key)
@@ -283,9 +311,11 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                     if (!settings.enabled) return@runSuspendCatchingLogged
 
                     val overlayReady = ensureOverlayServiceRunning()
-                    val active = activeNotifications
+                    val activeSnapshots = activeNotifications
                         .filter { it.packageName != packageName }
                         .filterNot { shouldSuppressFromIsland(it) }
+                    cleanupPersistentlyDismissed(activeSnapshots)
+                    val active = activeSnapshots.filterNot(::isPersistentlyDismissed)
 
                     android.util.Log.d(TAG, "ListenerConnected: ${active.size} active, overlayReady=$overlayReady")
 
@@ -468,6 +498,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 mediaPositionMs = mediaInfo?.positionMs,
                 mediaDurationMs = mediaInfo?.durationMs,
                 mediaIsPlaying = mediaInfo?.isPlaying == true,
+                mediaRoute = if (mode == IslandMode.Music) currentMediaRouteLabel() else null,
                 mediaToken = runCatchingLogged(TAG, "GetMediaToken failed") {
                     val ex = notification.extras
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -580,6 +611,53 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         )
     }
 
+    private fun islandAbsenceReason(
+        sbn: StatusBarNotification,
+        settings: SmartIslandSettings,
+        mode: IslandMode
+    ): String? = when {
+        mode == IslandMode.Music && !settings.mediaNotificationsEnabled -> "Media tab disabled"
+        sbn.packageName in settings.disabledNotificationPackages -> "Excluded by learning mode"
+        settings.useNotificationAllowlist && sbn.packageName !in settings.allowedNotificationPackages ->
+            "Not selected in normal mode"
+        shouldSuppressFromIsland(sbn) -> "Filtered by Smart Island"
+        else -> null
+    }
+
+    private fun recordAbsentFromIsland(
+        sbn: StatusBarNotification,
+        mode: IslandMode,
+        reason: String
+    ) {
+        if (!currentSettings.enableNotificationHistory) return
+        val notification = sbn.notification
+        val extras = notification.extras
+        val appName = runCatchingLogged(TAG, "Resolve filtered notification app label failed") {
+            packageManager.getApplicationLabel(
+                packageManager.getApplicationInfo(sbn.packageName, 0)
+            ).toString()
+        } ?: sbn.packageName
+        serviceScope.launch {
+            historyRepository.saveEntry(
+                NotificationHistoryEntry(
+                    notificationKey = sbn.key,
+                    packageName = sbn.packageName,
+                    appName = appName,
+                    title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+                    text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+                        ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty(),
+                    subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+                    postTimeMillis = sbn.postTime,
+                    category = notification.category,
+                    channelId = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) notification.channelId else null,
+                    mode = mode.name,
+                    islandDisposition = reason
+                )
+            )
+            historyRepository.cleanupOldEntries(currentSettings.notificationHistoryRetentionHours)
+        }
+    }
+
     internal fun shouldBeIslandOnly(notification: Notification, mode: IslandMode): Boolean {
         if (mode == IslandMode.IncomingCall) {
             if (!isIncomingCall(notification)) return false // ongoing call stays in system
@@ -680,6 +758,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 notificationRepository.removeNotification(key)
                 return
             }
+            markPersistentlyDismissed(activeSbn)
         }
         clearSuppressed(key)
         runCatchingLogged(TAG, "forceCancel failed") { cancelNotification(key) }
@@ -701,6 +780,42 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         getSharedPreferences(MEDIA_DISMISS_PREFS, MODE_PRIVATE)
             .edit()
             .putStringSet(MEDIA_DISMISS_PACKAGES_KEY, dismissedStoppedMediaPackages.toSet())
+            .apply()
+    }
+
+    private fun markPersistentlyDismissed(sbn: StatusBarNotification) {
+        dismissedActiveNotifications[sbn.key] = sbn.postTime
+        persistDismissedActiveNotifications()
+    }
+
+    private fun isPersistentlyDismissed(sbn: StatusBarNotification): Boolean {
+        val dismissedPostTime = dismissedActiveNotifications[sbn.key] ?: return false
+        if (dismissedPostTime == sbn.postTime) return true
+        clearPersistentlyDismissed(sbn.key)
+        return false
+    }
+
+    private fun clearPersistentlyDismissed(key: String) {
+        if (dismissedActiveNotifications.remove(key) != null) {
+            persistDismissedActiveNotifications()
+        }
+    }
+
+    private fun cleanupPersistentlyDismissed(active: List<StatusBarNotification>) {
+        val activePostTimes = active.associate { it.key to it.postTime }
+        val changed = dismissedActiveNotifications.entries.removeIf { entry ->
+            activePostTimes[entry.key] != entry.value
+        }
+        if (changed) persistDismissedActiveNotifications()
+    }
+
+    private fun persistDismissedActiveNotifications() {
+        val encoded = dismissedActiveNotifications.entries
+            .take(MAX_PERSISTED_DISMISSED_KEYS)
+            .mapTo(mutableSetOf()) { (key, postTime) -> encodeDismissedSnapshot(key, postTime) }
+        getSharedPreferences(ACTIVE_DISMISS_PREFS, MODE_PRIVATE)
+            .edit()
+            .putStringSet(ACTIVE_DISMISS_KEYS, encoded)
             .apply()
     }
 
@@ -836,6 +951,24 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         return MediaInfo(artwork, positionMs, durationMs, playbackState?.state == PlaybackState.STATE_PLAYING)
     }
 
+    private fun currentMediaRouteLabel(): String? {
+        val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return null
+        val output = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { device ->
+            device.type in setOf(
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLE_SPEAKER,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_WIRED_HEADSET
+            )
+        } ?: return "Phone speaker"
+        val name = output.productName?.toString()?.trim().orEmpty()
+        return if (name.isNotBlank()) name else when (output.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
+            else -> "Bluetooth"
+        }
+    }
+
     private val activeMediaControllers: List<MediaController>
         get() = runCatchingLogged(TAG, "GetActiveSessions failed") {
             val componentName = android.content.ComponentName(this, SmartIslandNotificationListenerService::class.java)
@@ -863,10 +996,24 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         private const val TAG = "SmartIslandNotificationListener"
         private const val MEDIA_DISMISS_PREFS = "dismissed_stopped_media"
         private const val MEDIA_DISMISS_PACKAGES_KEY = "packages"
+        private const val ACTIVE_DISMISS_PREFS = "dismissed_active_notifications"
+        private const val ACTIVE_DISMISS_KEYS = "snapshots"
+        private const val DISMISS_ENTRY_SEPARATOR = '\u001F'
+        private const val MAX_PERSISTED_DISMISSED_KEYS = 256
         private const val ICON_BITMAP_SIZE = 96
         private const val LARGE_ICON_BITMAP_SIZE = 128
         private const val MAX_SUPPRESSED_KEYS = 100
         private const val SUPPRESSED_KEY_TTL_MS = 10 * 60 * 1000L
         private const val INITIAL_SUPPRESSION_WINDOW_MS = 1500L
+
+        internal fun encodeDismissedSnapshot(key: String, postTime: Long): String =
+            "$key$DISMISS_ENTRY_SEPARATOR$postTime"
+
+        internal fun decodeDismissedSnapshot(encoded: String): Pair<String, Long>? {
+            val separator = encoded.lastIndexOf(DISMISS_ENTRY_SEPARATOR)
+            if (separator <= 0) return null
+            val postTime = encoded.substring(separator + 1).toLongOrNull() ?: return null
+            return encoded.substring(0, separator) to postTime
+        }
     }
 }

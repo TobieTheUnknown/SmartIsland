@@ -40,6 +40,10 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -84,6 +88,8 @@ fun NotificationExpanded(
     onOpenNotification: (AppLaunchMode) -> Unit,
     onCollapse: () -> Unit,
     onActionCompleted: () -> Unit,
+    onPinned: () -> Unit = {},
+    onSnoozed: (Long) -> Unit = {},
     showActions: Boolean = true,
     settings: SmartIslandSettings = SmartIslandSettings.Default,
     onReplyStateChanged: (Boolean) -> Unit = {}
@@ -95,6 +101,7 @@ fun NotificationExpanded(
     var isReplying by remember(notification?.key) { mutableStateOf(false) }
     var replyText by remember(notification?.key) { mutableStateOf("") }
     var failedActionTitles by remember(notification?.key) { mutableStateOf(emptySet<String>()) }
+    var showSnoozeMenu by remember(notification?.key) { mutableStateOf(false) }
 
     LaunchedEffect(isReplying) {
         onReplyStateChanged(isReplying)
@@ -197,6 +204,57 @@ fun NotificationExpanded(
                 fontSize = 11.sp,
                 modifier = Modifier.padding(start = 8.dp)
             )
+            if (notification != null) {
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(if (notification.isPinned) Color(0xFF334155) else Color(0xFF222222))
+                            .bounceClick { onPinned() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = if (notification.isPinned) "Unpin notification" else "Pin notification",
+                            tint = if (notification.isPinned) Color(0xFF93C5FD) else Color(0xFFD5DAE0),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF222222))
+                            .bounceClick { showSnoozeMenu = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Snooze,
+                            contentDescription = "Snooze notification",
+                            tint = Color(0xFFD5DAE0),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = showSnoozeMenu, onDismissRequest = { showSnoozeMenu = false }) {
+                        listOf(
+                            "15 minutes" to 15 * 60_000L,
+                            "1 hour" to 60 * 60_000L,
+                            "4 hours" to 4 * 60 * 60_000L
+                        ).forEach { (label, durationMillis) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    showSnoozeMenu = false
+                                    onSnoozed(durationMillis)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
             if (notification != null && !settings.useNotificationAllowlist && settings.showNotificationBlockButton) {
                 Box(
                     modifier = Modifier

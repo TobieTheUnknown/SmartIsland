@@ -42,6 +42,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val Height = floatPreferencesKey("height")
         val XOffset = floatPreferencesKey("x_offset")
         val YOffset = floatPreferencesKey("y_offset")
+        val ExpandedPanelGap = floatPreferencesKey("expanded_panel_gap")
         val CornerRadius = floatPreferencesKey("corner_radius")
         val BatteryColor = longPreferencesKey("battery_color")
         val NotificationDotColor = longPreferencesKey("notification_dot_color")
@@ -68,6 +69,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val WidgetPages = stringPreferencesKey("widget_pages")
         val WidgetLayouts = stringPreferencesKey("widget_layouts")
         val IslandTabOrder = stringPreferencesKey("island_tab_order")
+        val ReopenLastIslandTab = booleanPreferencesKey("reopen_last_island_tab")
         val WelcomeDialogShown = booleanPreferencesKey("welcome_dialog_shown")
         val ShowOnLockScreen = booleanPreferencesKey("show_on_lock_screen")
         val LockScreenPrivacy = stringPreferencesKey("lock_screen_privacy")
@@ -165,6 +167,12 @@ class SmartIslandSettingsRepository(private val context: Context) {
                     SmartIslandSettings.MIN_Y_OFFSET,
                     SmartIslandSettings.MAX_Y_OFFSET
                 ),
+                expandedPanelGap = validDimension(
+                    prefs[Keys.ExpandedPanelGap],
+                    defaults.expandedPanelGap,
+                    SmartIslandSettings.MIN_EXPANDED_PANEL_GAP,
+                    SmartIslandSettings.MAX_EXPANDED_PANEL_GAP
+                ),
                 cornerRadius = validDimension(
                     prefs[Keys.CornerRadius],
                     defaults.cornerRadius,
@@ -214,6 +222,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
                 widgetPages = widgetPages.ifEmpty { defaults.widgetPages },
                 widgetLayouts = widgetLayouts,
                 islandTabOrder = islandTabOrder,
+                reopenLastIslandTab = prefs[Keys.ReopenLastIslandTab] ?: defaults.reopenLastIslandTab,
                 welcomeDialogShown = prefs[Keys.WelcomeDialogShown] ?: defaults.welcomeDialogShown,
                 showOnLockScreen = prefs[Keys.ShowOnLockScreen] ?: defaults.showOnLockScreen,
                 lockScreenPrivacy = prefs[Keys.LockScreenPrivacy]
@@ -263,6 +272,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
     suspend fun setDeviceType(value: String) = editSafely { it[Keys.DeviceType] = value }
     suspend fun setEnabled(value: Boolean) = editSafely { it[Keys.Enabled] = value }
     suspend fun setEnableShadow(value: Boolean) = editSafely { it[Keys.EnableShadow] = value }
+    suspend fun setReopenLastIslandTab(value: Boolean) = editSafely { it[Keys.ReopenLastIslandTab] = value }
     suspend fun setEnableMusicArtworkBackground(value: Boolean) = editSafely { it[Keys.EnableMusicArtworkBackground] = value }
     suspend fun setWidth(value: Float) = editSafely {
         it[Keys.Width] = validDimension(
@@ -294,6 +304,14 @@ class SmartIslandSettingsRepository(private val context: Context) {
             SmartIslandSettings.Default.yOffset,
             SmartIslandSettings.MIN_Y_OFFSET,
             SmartIslandSettings.MAX_Y_OFFSET
+        )
+    }
+    suspend fun setExpandedPanelGap(value: Float) = editSafely {
+        it[Keys.ExpandedPanelGap] = validDimension(
+            value,
+            SmartIslandSettings.Default.expandedPanelGap,
+            SmartIslandSettings.MIN_EXPANDED_PANEL_GAP,
+            SmartIslandSettings.MAX_EXPANDED_PANEL_GAP
         )
     }
     suspend fun setPosition(
@@ -513,6 +531,7 @@ class SmartIslandSettingsRepository(private val context: Context) {
         it[Keys.Height] = SmartIslandSettings.Default.height
         it[Keys.XOffset] = SmartIslandSettings.Default.xOffset
         it[Keys.YOffset] = SmartIslandSettings.Default.yOffset
+        it[Keys.ExpandedPanelGap] = SmartIslandSettings.Default.expandedPanelGap
         it[Keys.CornerRadius] = SmartIslandSettings.Default.cornerRadius
     }
 

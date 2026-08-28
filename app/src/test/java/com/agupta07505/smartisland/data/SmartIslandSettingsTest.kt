@@ -20,6 +20,7 @@ class SmartIslandSettingsTest {
         assertEquals(34f, settings.height)
         assertEquals(0f, settings.xOffset)
         assertEquals(12f, settings.yOffset)
+        assertEquals(0f, settings.expandedPanelGap)
         assertEquals(22f, settings.cornerRadius)
         assertEquals(true, settings.showNotificationActions)
         assertEquals(true, settings.hideFromNotificationShade)
@@ -38,6 +39,7 @@ class SmartIslandSettingsTest {
         assertEquals(72, settings.notificationHistoryRetentionHours)
         assertEquals(false, settings.developerOptionsEnabled)
         assertEquals(IslandHomeTab.defaultOrder, settings.islandTabOrder)
+        assertEquals(true, settings.reopenLastIslandTab)
         assertEquals(emptyMap<Int, WidgetLayoutSpec>(), settings.widgetLayouts)
     }
 
@@ -68,5 +70,19 @@ class SmartIslandSettingsTest {
         assertEquals(IslandHomeTab.Media, IslandHomeTab.fromId("media"))
         assertEquals(IslandHomeTab.Widgets, IslandHomeTab.fromId("widgets"))
         assertEquals(null, IslandHomeTab.fromId("unknown"))
+    }
+
+    @Test
+    fun disabledMediaRemovesTabWithoutChangingStoredOrder() {
+        val storedOrder = listOf("widgets", "media", "home")
+        assertEquals(
+            listOf(IslandHomeTab.Widgets, IslandHomeTab.Home),
+            IslandHomeTab.visibleOrder(storedOrder, mediaEnabled = false)
+        )
+        assertEquals(
+            listOf(IslandHomeTab.Widgets, IslandHomeTab.Media, IslandHomeTab.Home),
+            IslandHomeTab.visibleOrder(storedOrder, mediaEnabled = true)
+        )
+        assertEquals(listOf("widgets", "media", "home"), storedOrder)
     }
 }

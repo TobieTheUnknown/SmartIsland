@@ -13,6 +13,8 @@ data class SmartIslandSettings(
     val height: Float = 34f,
     val xOffset: Float = 0f,
     val yOffset: Float = 12f,
+    /** Extra clearance between the camera pill and expanded Island content. */
+    val expandedPanelGap: Float = 0f,
     val cornerRadius: Float = 22f,
     val batteryColor: Long = 0xFF10B981L,
     val notificationDotColor: Long = 0xFF2563EBL,
@@ -39,6 +41,7 @@ data class SmartIslandSettings(
     val widgetPages: List<List<Int>> = emptyList(),
     val widgetLayouts: Map<Int, WidgetLayoutSpec> = emptyMap(),
     val islandTabOrder: List<String> = IslandHomeTab.defaultOrder,
+    val reopenLastIslandTab: Boolean = true,
     val welcomeDialogShown: Boolean = false,
     val showOnLockScreen: Boolean = false,
     val lockScreenPrivacy: String = "AppIconOnly",
@@ -73,6 +76,9 @@ data class SmartIslandSettings(
         const val MAX_X_OFFSET = 140f
         const val MIN_Y_OFFSET = 0f
         const val MAX_Y_OFFSET = 80f
+        // Negative values bring the expanded panel closer to the camera pill.
+        const val MIN_EXPANDED_PANEL_GAP = -32f
+        const val MAX_EXPANDED_PANEL_GAP = 80f
         const val MIN_CORNER_RADIUS = 8f
         const val MAX_CORNER_RADIUS = 40f
     }
