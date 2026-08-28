@@ -60,6 +60,12 @@ class ShizukuManagerTest {
     }
 
     @Test
+    fun parseTaskInfoReportsWhetherSelectedTaskIsFreeform() {
+        val output = "* Task{abc #42 type=standard A=com.example.notes U=0 visible=true mode=freeform}"
+        assertEquals(true, ShizukuManager.parseTaskInfo(output, "com.example.notes")?.isFreeform)
+    }
+
+    @Test
     fun backgroundTaskRefocusesSiblingInSameShellSequence() {
         assertEquals(
             listOf(

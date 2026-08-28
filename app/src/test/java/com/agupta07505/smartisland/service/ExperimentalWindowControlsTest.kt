@@ -87,4 +87,20 @@ class ExperimentalWindowControlsTest {
             )
         )
     }
+
+    @Test
+    fun parkedBubbleSeparatesTapLongPressAndDrag() {
+        assertEquals(
+            ExperimentalWindowControls.BubbleReleaseAction.Windowed,
+            ExperimentalWindowControls.resolveBubbleReleaseAction(moved = false, durationMs = 200)
+        )
+        assertEquals(
+            ExperimentalWindowControls.BubbleReleaseAction.Fullscreen,
+            ExperimentalWindowControls.resolveBubbleReleaseAction(moved = false, durationMs = 500)
+        )
+        assertEquals(
+            ExperimentalWindowControls.BubbleReleaseAction.Drag,
+            ExperimentalWindowControls.resolveBubbleReleaseAction(moved = true, durationMs = 500)
+        )
+    }
 }

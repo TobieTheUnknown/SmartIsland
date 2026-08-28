@@ -7,6 +7,8 @@
 
 package com.agupta07505.smartisland.ui.expanded
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +63,7 @@ import com.agupta07505.smartisland.ui.WavyMusicSeekBar
 import com.agupta07505.smartisland.ui.LocalContinuousAnimationsEnabled
 import com.agupta07505.smartisland.ui.bounceClick
 import com.agupta07505.smartisland.util.runCatchingLogged
+import com.agupta07505.smartisland.util.safeStartActivity
 import kotlin.math.sin
 import kotlin.math.cos
 
@@ -391,7 +394,15 @@ fun MusicExpanded(
                         color = Color.White.copy(alpha = 0.62f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        fontSize = 10.sp
+                        fontSize = 10.sp,
+                        modifier = Modifier.bounceClick {
+                            SmartIslandRepositories.notificationRepository(context).resetTimer()
+                            context.safeStartActivity(
+                                Intent(ACTION_MEDIA_OUTPUT_SETTINGS),
+                                errorMessage = "Audio output settings are unavailable.",
+                                fallbackIntent = Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                            )
+                        }
                     )
                 }
             }
@@ -546,3 +557,5 @@ fun MusicExpanded(
     }
 }
 }
+
+private const val ACTION_MEDIA_OUTPUT_SETTINGS = "android.settings.MEDIA_OUTPUT_SETTINGS"

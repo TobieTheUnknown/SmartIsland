@@ -93,7 +93,7 @@ fun IslandOverlayView(
     launcherApps: List<LaunchableApp>?,
     onPageSelected: (Int) -> Unit,
     onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
-    onNotificationActionCompleted: (String) -> Unit,
+    onNotificationActionCompleted: (String, String?) -> Unit,
     onNotificationPinned: (String) -> Unit,
     onNotificationSnoozed: (String, Long) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
@@ -104,7 +104,8 @@ fun IslandOverlayView(
     statusBarHeight: Float,
     modifier: Modifier = Modifier,
     isInputActive: Boolean = false,
-    onReplyStateChanged: (Boolean) -> Unit = {}
+    onReplyStateChanged: (Boolean) -> Unit = {},
+    actionFeedback: String? = null
 ) {
     // Fix #1: rememberUpdatedState ensures the lambda is always fresh
     // even though pointerInput(Unit) never restarts its coroutine
@@ -741,6 +742,26 @@ fun IslandOverlayView(
                     notification = tertiaryNotification,
                     collapsedAlpha = 1f,
                     settings = settings
+                )
+            }
+        }
+
+        if (currentExpanded && actionFeedback != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        translationY = yOffset.toPx() + safeHeight.toPx() + 8.dp.toPx()
+                    }
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.90f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = actionFeedback,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }

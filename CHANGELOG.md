@@ -4,6 +4,29 @@ All notable changes to Smart Island should be documented in this file.
 
 The format is inspired by Keep a Changelog, and this project uses the GNU General Public License v3.0.
 
+## [5.4.0] - 2026-08-28
+
+### Added
+
+- Long-press a parked side bubble without moving it to open that app full screen; tap still recalls it as a freeform window and dragging still repositions it.
+- Quick notification actions now advance immediately to the next card and briefly confirm the result below the expanded Island (`Lu`, `Répondu`, `Ignoré`, or the action label).
+- Notification History filter chips and direct status badges distinguish alerts shown by Smart Island from learning-mode exclusions, normal-mode selection, disabled Media, and other filters.
+- The read-only Media output label is now actionable and reacts to audio-device connection changes without polling; Android remains solely responsible for routing audio.
+- Editing **Expanded Panel Offset** now opens a live expanded-Island preview, keeps it awake while dragging, and removes the temporary demo when leaving Position settings.
+
+### Changed
+
+- Freeform movement/resizing is capped at a conflated 30 fps cadence, and overlay controls skip unchanged bounds.
+- Notification History database operations are serialized and its application icons use a bounded in-memory cache to reduce contention and scroll-time decoding.
+- Accessibility window transitions are debounced before freeform task reconciliation, reducing redundant Shizuku queries and handle recreation.
+
+### Fixed
+
+- Reconcile a parked app with its new Android task ID when its former freeform task was killed or recreated.
+- Hide detached handles when a tracked window is covered by a full-screen app, then restore the correct controls when its freeform task regains focus.
+- Preserve and restore the full-screen app underneath when parking an overlaid freeform window instead of unintentionally leaving Home visible.
+- Keep all tracked freeform sessions independent when focus moves between multiple windows or bubbles.
+
 ## [5.3.0] - 2026-08-28
 
 ### Added

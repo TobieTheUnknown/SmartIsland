@@ -42,7 +42,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,14 +63,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
+import com.agupta07505.smartisland.data.INotificationRepository
+import com.agupta07505.smartisland.model.IslandMode
 import com.agupta07505.smartisland.ui.SliderSettingItem
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 @Composable
 fun PositionsSection(
     settings: SmartIslandSettings,
-    repository: SmartIslandSettingsRepository
+    repository: SmartIslandSettingsRepository,
+    notificationRepository: INotificationRepository? = null
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -82,6 +89,20 @@ fun PositionsSection(
         mutableFloatStateOf(settings.expandedPanelGap)
     }
     var localCornerRadius by remember(settings.cornerRadius) { mutableFloatStateOf(settings.cornerRadius) }
+    val gapPreviewStarted = remember { mutableStateOf(false) }
+
+    LaunchedEffect(localExpandedPanelGap, gapPreviewStarted.value) {
+        if (gapPreviewStarted.value) {
+            delay(EXPANDED_GAP_PREVIEW_DEBOUNCE_MS)
+            repository.setExpandedPanelGap(localExpandedPanelGap)
+        }
+    }
+
+    DisposableEffect(notificationRepository) {
+        onDispose {
+            if (gapPreviewStarted.value) notificationRepository?.clearTestNotifications()
+        }
+    }
 
     // Dynamically calculate responsive notch coordinates for the current device screen
     val screenWidthDp = with(density) { windowInfo.containerSize.width.toDp().value }
@@ -319,7 +340,17 @@ fun PositionsSection(
                     label = "Expanded Panel Offset",
                     value = localExpandedPanelGap,
                     range = SmartIslandSettings.MIN_EXPANDED_PANEL_GAP..SmartIslandSettings.MAX_EXPANDED_PANEL_GAP,
-                    onValueChange = { localExpandedPanelGap = it },
+                    onValueChange = {
+                        localExpandedPanelGap = it
+                        notificationRepository?.let { notifications ->
+                            if (!gapPreviewStarted.value) {
+                                notifications.clearTestNotifications()
+                                notifications.showDemo(IslandMode.Notification)
+                                gapPreviewStarted.value = true
+                            }
+                            notifications.resetTimer()
+                        }
+                    },
                     onValueChangeFinished = {
                         scope.launch { repository.setExpandedPanelGap(localExpandedPanelGap) }
                     }
@@ -382,6 +413,8 @@ fun PositionsSection(
         }
     }
 }
+
+private const val EXPANDED_GAP_PREVIEW_DEBOUNCE_MS = 60L
 
 @Composable
 private fun PresetCardItem(

@@ -178,12 +178,17 @@ class IslandViewModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.expand()
-        viewModel.completeNotificationAction("first")
+        viewModel.completeNotificationAction("first", "Lu")
         testDispatcher.scheduler.runCurrent()
 
         assertTrue(viewModel.expanded.value)
         assertEquals(listOf("second"), viewModel.visibleNotifications.value.map { it.key })
         assertEquals(0, viewModel.selectedIndex.value)
+        assertEquals("Lu", viewModel.actionFeedback.value)
+
+        testDispatcher.scheduler.advanceTimeBy(1_700L)
+        testDispatcher.scheduler.runCurrent()
+        assertEquals(null, viewModel.actionFeedback.value)
     }
 
     @Test

@@ -64,6 +64,7 @@ class IslandViewModel(
     val selectedIndex = MutableStateFlow(0)
     val isLocked = MutableStateFlow(false)
     val isInputActive = MutableStateFlow(false)
+    val actionFeedback = MutableStateFlow<String?>(null)
 
     val mode: StateFlow<IslandMode> = combine(visibleNotifications, selectedIndex) { list, idx ->
         list.getOrNull(idx)?.mode ?: IslandMode.Empty
@@ -74,6 +75,7 @@ class IslandViewModel(
     )
 
     private var autoCollapseJob: Job? = null
+    private var actionFeedbackJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -226,7 +228,7 @@ class IslandViewModel(
         collapse()
     }
 
-    fun completeNotificationAction(key: String) {
+    fun completeNotificationAction(key: String, feedback: String? = null) {
         val list = visibleNotifications.value
         val removedIndex = list.indexOfFirst { it.key == key }
         val hasNextNotification = list.any { it.key != key }
@@ -236,9 +238,19 @@ class IslandViewModel(
         notificationRepo.removeNotification(key)
         notificationRepo.sendCommand(SmartIslandCommand.CancelNotification(key))
         if (hasNextNotification) {
+            feedback?.let(::showActionFeedback)
             resetAutoCollapseTimer()
         } else {
             collapse()
+        }
+    }
+
+    private fun showActionFeedback(message: String) {
+        actionFeedbackJob?.cancel()
+        actionFeedback.value = message
+        actionFeedbackJob = viewModelScope.launch {
+            delay(ACTION_FEEDBACK_DURATION_MS)
+            actionFeedback.value = null
         }
     }
 
@@ -261,6 +273,7 @@ class IslandViewModel(
 
     companion object {
         private const val TAG = "IslandViewModel"
+        private const val ACTION_FEEDBACK_DURATION_MS = 1_600L
         fun provideFactory(
             settingsRepo: SmartIslandSettingsRepository,
             notificationRepo: INotificationRepository

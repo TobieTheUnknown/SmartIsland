@@ -11,6 +11,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -58,6 +60,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,6 +106,17 @@ import java.util.Locale
 
 private data class RetentionOption(val hours: Int, val label: String)
 
+private enum class HistoryIslandFilter(val label: String) {
+    All("All"),
+    Shown("Shown"),
+    Learning("Learning"),
+    Normal("Normal mode"),
+    Media("Media off"),
+    Filtered("Filtered")
+}
+
+private val historyIconCache = LruCache<String, Bitmap>(48)
+
 private val RETENTION_OPTIONS = listOf(
     RetentionOption(24, "24 Hours (1 Day)"),
     RetentionOption(72, "3 Days (Recommended)"),
@@ -133,18 +147,21 @@ fun NotificationHistorySection(
     var showClearAllConfirm by remember { mutableStateOf(false) }
     var selectedEntryForDetails by remember { mutableStateOf<NotificationHistoryEntry?>(null) }
     var retentionMenuExpanded by remember { mutableStateOf(false) }
+    var islandFilter by remember { mutableStateOf(HistoryIslandFilter.All) }
 
-    val filteredEntries = remember(historyEntries, searchQuery) {
-        if (searchQuery.isBlank()) {
-            historyEntries
-        } else {
-            val q = searchQuery.trim().lowercase(Locale.getDefault())
-            historyEntries.filter {
-                it.appName.lowercase(Locale.getDefault()).contains(q) ||
-                    it.title.lowercase(Locale.getDefault()).contains(q) ||
-                    it.text.lowercase(Locale.getDefault()).contains(q) ||
-                    it.packageName.lowercase(Locale.getDefault()).contains(q)
-            }
+    val filteredEntries = remember(historyEntries, searchQuery, islandFilter) {
+        val q = searchQuery.trim().lowercase(Locale.getDefault())
+        historyEntries.filter { entry ->
+            val matchesQuery = q.isBlank() ||
+                entry.appName.lowercase(Locale.getDefault()).contains(q) ||
+                entry.title.lowercase(Locale.getDefault()).contains(q) ||
+                entry.text.lowercase(Locale.getDefault()).contains(q) ||
+                entry.packageName.lowercase(Locale.getDefault()).contains(q) ||
+                entry.islandDisposition.lowercase(Locale.getDefault()).contains(q)
+            matchesQuery && (
+                islandFilter == HistoryIslandFilter.All ||
+                    historyIslandFilter(entry.islandDisposition) == islandFilter
+                )
         }
     }
 
@@ -423,6 +440,19 @@ fun NotificationHistorySection(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    HistoryIslandFilter.entries.forEach { filter ->
+                        FilterChip(
+                            selected = islandFilter == filter,
+                            onClick = { islandFilter = filter },
+                            label = { Text(filter.label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+
                 // Stats & Clear All Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -430,7 +460,7 @@ fun NotificationHistorySection(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "${filteredEntries.size} notification${if (filteredEntries.size == 1) "" else "s"} ${if (searchQuery.isNotBlank()) "found" else "saved"}",
+                        text = "${filteredEntries.size} notification${if (filteredEntries.size == 1) "" else "s"} ${if (searchQuery.isNotBlank() || islandFilter != HistoryIslandFilter.All) "found" else "saved"}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -546,10 +576,11 @@ private fun NotificationHistoryItemCard(
     val context = LocalContext.current
     var isExpanded by remember { mutableStateOf(false) }
 
-    val appIcon = produceState<android.graphics.Bitmap?>(initialValue = null, key1 = entry.packageName) {
-        value = runCatchingLogged("HistoryItem", "Failed to load app icon") {
-            val drawable = context.packageManager.getApplicationIcon(entry.packageName)
-            drawable.toBitmap(width = 72, height = 72)
+    val appIcon = produceState<Bitmap?>(initialValue = null, key1 = entry.packageName) {
+        value = historyIconCache.get(entry.packageName) ?: runCatchingLogged("HistoryItem", "Failed to load app icon") {
+            context.packageManager.getApplicationIcon(entry.packageName)
+                .toBitmap(width = 72, height = 72)
+                .also { historyIconCache.put(entry.packageName, it) }
         }
     }
 
@@ -646,6 +677,21 @@ private fun NotificationHistoryItemCard(
                         modifier = Modifier.size(16.dp)
                     )
                 }
+            }
+
+            val disposition = historyDispositionBadge(entry.islandDisposition)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = disposition.second.copy(alpha = 0.14f),
+                border = BorderStroke(0.5.dp, disposition.second.copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = disposition.first,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = disposition.second,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
             }
 
             // Message Title & Body
@@ -892,6 +938,27 @@ private fun groupEntriesByDay(entries: List<NotificationHistoryEntry>): Map<Stri
     }
     return result
 }
+
+private fun historyIslandFilter(disposition: String): HistoryIslandFilter {
+    val value = disposition.lowercase(Locale.ROOT)
+    return when {
+        value.startsWith("shown") -> HistoryIslandFilter.Shown
+        "learning" in value -> HistoryIslandFilter.Learning
+        "normal mode" in value -> HistoryIslandFilter.Normal
+        "media" in value -> HistoryIslandFilter.Media
+        else -> HistoryIslandFilter.Filtered
+    }
+}
+
+private fun historyDispositionBadge(disposition: String): Pair<String, Color> =
+    when (historyIslandFilter(disposition)) {
+        HistoryIslandFilter.Shown -> "Affichée" to Color(0xFF10B981)
+        HistoryIslandFilter.Learning -> "Learning" to Color(0xFFF59E0B)
+        HistoryIslandFilter.Normal -> "Non sélectionnée" to Color(0xFFF97316)
+        HistoryIslandFilter.Media -> "Média désactivé" to Color(0xFF8B5CF6)
+        HistoryIslandFilter.Filtered -> "Filtrée" to Color(0xFF64748B)
+        HistoryIslandFilter.All -> "Smart Island" to Color(0xFF38BDF8)
+    }
 
 private fun isSameDay(cal1: Calendar, cal2: Calendar): Boolean {
     return cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR) &&

@@ -87,7 +87,7 @@ fun IslandExpandedContent(
     selectedIndex: Int,
     onPageSelected: (Int) -> Unit,
     onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
-    onNotificationActionCompleted: (String) -> Unit,
+    onNotificationActionCompleted: (String, String?) -> Unit,
     onNotificationPinned: (String) -> Unit,
     onNotificationSnoozed: (String, Long) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
@@ -309,7 +309,9 @@ fun IslandExpandedContent(
                                 bottomPadding = bottomPadding,
                                 onOpenNotification = { mode -> onOpenNotification(notification, mode) },
                                 onCollapse = onCollapse,
-                                onActionCompleted = { onNotificationActionCompleted(notification.key) },
+                                onActionCompleted = { feedback ->
+                                    onNotificationActionCompleted(notification.key, feedback)
+                                },
                                 onPinned = { onNotificationPinned(notification.key) },
                                 onSnoozed = { durationMillis -> onNotificationSnoozed(notification.key, durationMillis) },
                                 showActions = settings.showNotificationActions,
@@ -320,7 +322,7 @@ fun IslandExpandedContent(
                                 notification = notification,
                                 bottomPadding = bottomPadding,
                                 onCollapse = onCollapse,
-                                onActionCompleted = { onNotificationActionCompleted(notification.key) },
+                                onActionCompleted = { onNotificationActionCompleted(notification.key, null) },
                                 settings = settings
                             )
                             IslandMode.Music -> MusicExpanded(
@@ -338,7 +340,7 @@ fun IslandExpandedContent(
                                 bottomPadding = bottomPadding,
                                 onOpenNotification = { onOpenNotification(notification, AppLaunchMode.Fullscreen) },
                                 onCollapse = onCollapse,
-                                onActionCompleted = { onNotificationActionCompleted(notification.key) },
+                                onActionCompleted = { onNotificationActionCompleted(notification.key, null) },
                                 settings = settings
                             )
                             IslandMode.Navigation -> NavigationExpanded(
@@ -346,7 +348,7 @@ fun IslandExpandedContent(
                                 bottomPadding = bottomPadding,
                                 onOpenNotification = { onOpenNotification(notification, AppLaunchMode.Fullscreen) },
                                 onCollapse = onCollapse,
-                                onActionCompleted = { onNotificationActionCompleted(notification.key) },
+                                onActionCompleted = { onNotificationActionCompleted(notification.key, null) },
                                 settings = settings
                             )
                             IslandMode.DownloadUpload -> DownloadExpanded(
@@ -354,7 +356,7 @@ fun IslandExpandedContent(
                                 bottomPadding = bottomPadding,
                                 onOpenNotification = { onOpenNotification(notification, AppLaunchMode.Fullscreen) },
                                 onCollapse = onCollapse,
-                                onActionCompleted = { onNotificationActionCompleted(notification.key) },
+                                onActionCompleted = { onNotificationActionCompleted(notification.key, null) },
                                 settings = settings
                             )
                             IslandMode.Hotspot -> HotspotExpanded(

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.AppLaunchMode
 import com.agupta07505.smartisland.di.SmartIslandRepositories
@@ -87,7 +88,7 @@ fun NotificationExpanded(
     bottomPadding: Dp,
     onOpenNotification: (AppLaunchMode) -> Unit,
     onCollapse: () -> Unit,
-    onActionCompleted: () -> Unit,
+    onActionCompleted: (String) -> Unit,
     onPinned: () -> Unit = {},
     onSnoozed: (Long) -> Unit = {},
     showActions: Boolean = true,
@@ -268,7 +269,7 @@ fun NotificationExpanded(
                                     settings.disabledNotificationPackages + notification.packageName
                                 )
                             }
-                            onActionCompleted()
+                            onActionCompleted("Ignoré")
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -315,7 +316,7 @@ fun NotificationExpanded(
                     isReplying = false
                     onReplyStateChanged(false)
                     keyboardController?.hide()
-                    onActionCompleted()
+                    onActionCompleted("Répondu")
                 }
             }
 
@@ -439,7 +440,7 @@ fun NotificationExpanded(
                                                 false
                                             }
                                             if (didSend) {
-                                                onActionCompleted()
+                                                onActionCompleted(actionFeedbackLabel(action.title))
                                             } else if (action.pendingIntent != null) {
                                                 failedActionTitles = failedActionTitles + action.title
                                                 Toast.makeText(context, "Action unavailable for this app", Toast.LENGTH_SHORT).show()
@@ -464,5 +465,15 @@ fun NotificationExpanded(
 
             }
         }
+    }
+}
+
+internal fun actionFeedbackLabel(actionTitle: String): String {
+    val normalized = actionTitle.lowercase(Locale.ROOT)
+    return when {
+        listOf("reply", "respond", "répond").any(normalized::contains) -> "Répondu"
+        "read" in normalized || "seen" in normalized || normalized == "lu" || "comme lu" in normalized -> "Lu"
+        listOf("ignore", "dismiss", "archive", "delete", "ignor").any(normalized::contains) -> "Ignoré"
+        else -> actionTitle
     }
 }

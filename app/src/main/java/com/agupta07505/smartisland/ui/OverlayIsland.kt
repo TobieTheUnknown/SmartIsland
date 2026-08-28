@@ -37,6 +37,7 @@ fun OverlayIsland(
     val selectedIndex by viewModel.selectedIndex.collectAsState()
     val isLocked by viewModel.isLocked.collectAsState()
     val isInputActive by viewModel.isInputActive.collectAsState()
+    val actionFeedback by viewModel.actionFeedback.collectAsState()
     val context = LocalContext.current
 
     val isContentRedacted = isLocked && settings.lockScreenPrivacy == "AppIconOnly"
@@ -88,7 +89,7 @@ fun OverlayIsland(
         launcherApps = launcherApps,
         onPageSelected = { index -> viewModel.setSelectedNotificationIndex(index) },
         onOpenNotification = onOpenNotification,
-        onNotificationActionCompleted = { key -> viewModel.completeNotificationAction(key) },
+        onNotificationActionCompleted = { key, feedback -> viewModel.completeNotificationAction(key, feedback) },
         onNotificationPinned = { key -> viewModel.toggleNotificationPinned(key) },
         onNotificationSnoozed = { key, durationMillis -> viewModel.snoozeNotification(key, durationMillis) },
         onLaunchApp = onLaunchApp,
@@ -99,6 +100,7 @@ fun OverlayIsland(
         statusBarHeight = statusBarHeight,
         isInputActive = isInputActive,
         onReplyStateChanged = { viewModel.setInputActive(it) },
+        actionFeedback = actionFeedback,
         modifier = modifier
     )
 }

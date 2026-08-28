@@ -21,7 +21,7 @@ import java.io.InputStreamReader
 
 object ShizukuManager {
 
-    data class RunningTaskInfo(val taskId: Int, val bounds: Rect?)
+    data class RunningTaskInfo(val taskId: Int, val bounds: Rect?, val isFreeform: Boolean)
 
     /**
      * Checks if the Shizuku app is installed on the device.
@@ -174,7 +174,7 @@ object ShizukuManager {
             .firstOrNull()
             ?.let { candidate ->
                 val taskBlock = lines.drop(candidate.lineIndex).take(70).joinToString("\n")
-                return RunningTaskInfo(candidate.id, parseTaskBounds(taskBlock))
+                return RunningTaskInfo(candidate.id, parseTaskBounds(taskBlock), candidate.freeform)
             }
 
         val fallbackPatterns = listOf(
@@ -184,7 +184,7 @@ object ShizukuManager {
         val fallbackId = fallbackPatterns.firstNotNullOfOrNull { pattern ->
             pattern.find(output)?.groupValues?.getOrNull(1)?.toIntOrNull()
         }
-        return fallbackId?.let { RunningTaskInfo(it, null) }
+        return fallbackId?.let { RunningTaskInfo(it, null, isFreeform = false) }
     }
 
     private fun parseTaskBounds(block: String): Rect? {

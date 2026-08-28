@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -30,6 +32,7 @@ class NotificationHistoryRepository @Inject constructor(
 
     private val dbHelper = NotificationHistoryDbHelper(context.applicationContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dbMutex = Mutex()
     private val _history = MutableStateFlow<List<NotificationHistoryEntry>>(emptyList())
     override val history: StateFlow<List<NotificationHistoryEntry>> = _history.asStateFlow()
 
@@ -40,48 +43,57 @@ class NotificationHistoryRepository @Inject constructor(
     }
 
     override suspend fun reload() = withContext(Dispatchers.IO) {
-        val entries = dbHelper.getAllEntries()
-        _history.value = entries
+        dbMutex.withLock {
+            _history.value = dbHelper.getAllEntries()
+        }
     }
 
     override suspend fun saveEntry(entry: NotificationHistoryEntry) = withContext(Dispatchers.IO) {
-        dbHelper.insertEntry(entry)
-        val entries = dbHelper.getAllEntries()
-        _history.value = entries
+        dbMutex.withLock {
+            dbHelper.insertEntry(entry)
+            _history.value = dbHelper.getAllEntries()
+        }
     }
 
     override suspend fun markAsOpened(notificationKey: String) = withContext(Dispatchers.IO) {
-        dbHelper.markAsOpened(notificationKey)
-        val entries = dbHelper.getAllEntries()
-        _history.value = entries
+        dbMutex.withLock {
+            dbHelper.markAsOpened(notificationKey)
+            _history.value = dbHelper.getAllEntries()
+        }
     }
 
     override suspend fun deleteEntry(id: Long) = withContext(Dispatchers.IO) {
-        dbHelper.deleteById(id)
-        val entries = dbHelper.getAllEntries()
-        _history.value = entries
+        dbMutex.withLock {
+            dbHelper.deleteById(id)
+            _history.value = dbHelper.getAllEntries()
+        }
     }
 
     override suspend fun clearAll() = withContext(Dispatchers.IO) {
-        dbHelper.deleteAll()
-        _history.value = emptyList()
+        dbMutex.withLock {
+            dbHelper.deleteAll()
+            _history.value = emptyList()
+        }
     }
 
     override suspend fun search(query: String): List<NotificationHistoryEntry> = withContext(Dispatchers.IO) {
-        if (query.isBlank()) {
-            _history.value
-        } else {
-            dbHelper.searchEntries(query.trim())
+        dbMutex.withLock {
+            if (query.isBlank()) {
+                _history.value
+            } else {
+                dbHelper.searchEntries(query.trim())
+            }
         }
     }
 
     override suspend fun cleanupOldEntries(retentionHours: Int) = withContext(Dispatchers.IO) {
         if (retentionHours <= 0) return@withContext // <= 0 means keep indefinitely
-        val cutoff = System.currentTimeMillis() - (retentionHours.toLong() * 3600L * 1000L)
-        val deleted = dbHelper.deleteOlderThan(cutoff)
-        if (deleted > 0) {
-            val entries = dbHelper.getAllEntries()
-            _history.value = entries
+        dbMutex.withLock {
+            val cutoff = System.currentTimeMillis() - (retentionHours.toLong() * 3600L * 1000L)
+            val deleted = dbHelper.deleteOlderThan(cutoff)
+            if (deleted > 0) {
+                _history.value = dbHelper.getAllEntries()
+            }
         }
     }
 }

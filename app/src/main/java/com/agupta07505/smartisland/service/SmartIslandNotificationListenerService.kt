@@ -14,6 +14,8 @@ import com.agupta07505.smartisland.util.runCatchingLogged
 import com.agupta07505.smartisland.util.runSuspendCatchingLogged
 import com.agupta07505.smartisland.util.toIslandMode
 import android.app.Notification
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.graphics.Bitmap
@@ -70,8 +72,20 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
     @Inject lateinit var notificationRepository: INotificationRepository
     @Inject lateinit var historyRepository: INotificationHistoryRepository
 
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            refreshMediaRoute()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            refreshMediaRoute()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        (getSystemService(AUDIO_SERVICE) as? AudioManager)
+            ?.registerAudioDeviceCallback(audioDeviceCallback, null)
         dismissedStoppedMediaPackages.addAll(
             getSharedPreferences(MEDIA_DISMISS_PREFS, MODE_PRIVATE)
                 .getStringSet(MEDIA_DISMISS_PACKAGES_KEY, emptySet())
@@ -130,6 +144,10 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
 
     override fun onDestroy() {
         isSystemConnected = false
+        runCatchingLogged(TAG, "Audio device callback unregister failed") {
+            (getSystemService(AUDIO_SERVICE) as? AudioManager)
+                ?.unregisterAudioDeviceCallback(audioDeviceCallback)
+        }
         pendingRemovals.values.forEach { it.cancel() }
         pendingRemovals.clear()
         pendingSuppressionJobs.values.forEach { it.cancel() }
@@ -139,6 +157,21 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         serviceScope.cancel()
         mainScope.cancel()
         super.onDestroy()
+    }
+
+    private fun refreshMediaRoute() {
+        serviceScope.launch {
+            val route = currentMediaRouteLabel()
+            notificationRepository.notifications.value
+                .asSequence()
+                .filter { it.mode == IslandMode.Music && it.mediaRoute != route }
+                .forEach { notification ->
+                    notificationRepository.postNotification(
+                        notification.copy(mediaRoute = route),
+                        autoExpand = false
+                    )
+                }
+        }
     }
 
     private val pendingRemovals = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
@@ -953,18 +986,19 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
 
     private fun currentMediaRouteLabel(): String? {
         val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager ?: return null
-        val output = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { device ->
-            device.type in setOf(
-                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                AudioDeviceInfo.TYPE_BLE_HEADSET,
-                AudioDeviceInfo.TYPE_BLE_SPEAKER,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-                AudioDeviceInfo.TYPE_WIRED_HEADSET
+        val routedOutputs = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            audioManager.getAudioDevicesForAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
             )
-        } ?: return "Phone speaker"
+        } else {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        }
+        val output = routedOutputs.firstOrNull { device -> device.type in MEDIA_OUTPUT_TYPES }
+            ?: return "Phone speaker"
         val name = output.productName?.toString()?.trim().orEmpty()
         return if (name.isNotBlank()) name else when (output.type) {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired headphones"
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB audio"
             else -> "Bluetooth"
         }
     }
@@ -1005,6 +1039,17 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         private const val MAX_SUPPRESSED_KEYS = 100
         private const val SUPPRESSED_KEY_TTL_MS = 10 * 60 * 1000L
         private const val INITIAL_SUPPRESSION_WINDOW_MS = 1500L
+        private val MEDIA_OUTPUT_TYPES = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            TYPE_BLE_HEADSET_COMPAT,
+            TYPE_BLE_SPEAKER_COMPAT,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_USB_HEADSET
+        )
+        private const val TYPE_BLE_HEADSET_COMPAT = 26
+        private const val TYPE_BLE_SPEAKER_COMPAT = 27
 
         internal fun encodeDismissedSnapshot(key: String, postTime: Long): String =
             "$key$DISMISS_ENTRY_SEPARATOR$postTime"

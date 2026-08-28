@@ -80,6 +80,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     private var isTouchableRegionSupported = false
     @Volatile private var destroyed = false
     private var continuousAnimationsAllowed by mutableStateOf(true)
+    private var foregroundWindowJob: kotlinx.coroutines.Job? = null
 
     private val torchCallback = object : android.hardware.camera2.CameraManager.TorchCallback() {
         override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
@@ -171,9 +172,17 @@ class SmartIslandOverlayService : AccessibilityService() {
                     eventWindowType == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION
                 ) {
                     if (isHomePackage(openedPackage)) {
+                        foregroundWindowJob?.cancel()
                         windowControls?.hideForHome()
                     } else {
-                        windowControls?.onForegroundWindowChanged(openedPackage)
+                        // Activity transitions often emit several identical window events.
+                        // Reconcile once after the short burst to avoid redundant Shizuku work
+                        // and handle recreation.
+                        foregroundWindowJob?.cancel()
+                        foregroundWindowJob = serviceScope.launch {
+                            delay(FOREGROUND_EVENT_DEBOUNCE_MS)
+                            windowControls?.onForegroundWindowChanged(openedPackage)
+                        }
                     }
                 }
                 if (!openedPackage.isNullOrEmpty() &&
@@ -377,6 +386,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        foregroundWindowJob?.cancel()
         if (destroyed) return
         destroyed = true
         isSystemConnected = false
@@ -983,5 +993,6 @@ class SmartIslandOverlayService : AccessibilityService() {
         private const val OVERLAY_CHANNEL_ID = "smart_island_overlay"
         private const val OVERLAY_CHANNEL_NAME = "Smart Island overlay"
         private const val AUTO_COLLAPSE_DELAY_MS = 500L
+        private const val FOREGROUND_EVENT_DEBOUNCE_MS = 70L
     }
 }

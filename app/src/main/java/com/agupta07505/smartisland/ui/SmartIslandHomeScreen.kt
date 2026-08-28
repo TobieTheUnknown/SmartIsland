@@ -346,7 +346,8 @@ fun SmartIslandHomeScreen(
                         StudioTab.Position -> {
                             PositionsSection(
                                 settings = settings,
-                                repository = resolvedRepository
+                                repository = resolvedRepository,
+                                notificationRepository = resolvedNotificationRepository
                             )
                         }
 
