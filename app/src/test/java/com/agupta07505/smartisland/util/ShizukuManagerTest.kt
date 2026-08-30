@@ -43,6 +43,28 @@ class ShizukuManagerTest {
     }
 
     @Test
+    fun mergeColonSeparatedPreservesExistingServicesAndAvoidsDuplicates() {
+        assertEquals(
+            "com.example.reader/.ReaderService:com.example.island/.OverlayService",
+            ShizukuManager.mergeColonSeparated(
+                "com.example.reader/.ReaderService:com.example.island/.OverlayService",
+                "com.example.island/.OverlayService"
+            )
+        )
+    }
+
+    @Test
+    fun mergeColonSeparatedDropsUnsafeEntriesBeforeShellUse() {
+        assertEquals(
+            "com.example.reader/.ReaderService:com.example.island/.OverlayService",
+            ShizukuManager.mergeColonSeparated(
+                "com.example.reader/.ReaderService:unsafe;rm -rf /",
+                "com.example.island/.OverlayService"
+            )
+        )
+    }
+
+    @Test
     fun parseTaskIdSupportsAndroid17UidPrefixAndPrefersFreeform() {
         val output = """
             * Task{177b98c #6684 type=standard A=10493:app.revanced.android.youtube U=0 visible=true mode=pinned}
@@ -66,14 +88,27 @@ class ShizukuManagerTest {
     }
 
     @Test
-    fun backgroundTaskRefocusesSiblingInSameShellSequence() {
+    fun parseTaskInfoPrefersVisibleFreeformWhenSeveralTasksMatch() {
+        val output = """
+            * Task{old #42 type=standard A=com.example.notes U=0 visible=false mode=freeform}
+            * Task{new #43 type=standard A=com.example.notes U=0 visible=true mode=freeform}
+        """.trimIndent()
+
         assertEquals(
-            listOf(
-                "am task focus 41",
-                "input keyevent KEYCODE_HOME",
-                "am task focus 42"
-            ),
-            ShizukuManager.backgroundTaskCommands(taskId = 41, focusAfterTaskId = 42)
+            43,
+            ShizukuManager.parseTaskInfo(output, "com.example.notes")?.taskId
+        )
+    }
+
+    @Test
+    fun launchCommandPlacesAllActivityOptionsBeforeComponent() {
+        assertEquals(
+            "am start --user current --windowingMode 5 --bounds 0,0,0,0 -n com.example.notes/.MainActivity",
+            ShizukuManager.launchAppWindowCommand(
+                componentName = "com.example.notes/.MainActivity",
+                windowMode = 5,
+                bounds = android.graphics.Rect(10, 20, 300, 400)
+            )
         )
     }
 }

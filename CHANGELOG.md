@@ -4,6 +4,35 @@ All notable changes to Smart Island should be documented in this file.
 
 The format is inspired by Keep a Changelog, and this project uses the GNU General Public License v3.0.
 
+## [Unreleased]
+
+### Changed
+
+- The manually sized Widget page is now capped at 80% of available height and uses twice the regular expanded Island screen-side margins.
+- Notification History now reads SQLite in real 40-row pages and automatically preloads the next page near the bottom instead of requiring a load-more button.
+- Notification card changes use a bounded 130 ms scale transition, and swipe exits complete in 120 ms without a long bounce.
+- One adjacent notification page is precomposed, and a fast axis-locked swipe can commit after 22 dp while slower gestures retain the safer 35 dp threshold.
+- Notification History rejects listener-replayed duplicates at the SQLite boundary and rate-limits retention cleanup to one inexpensive pass every 30 minutes.
+- High-frequency listener diagnostics and primitive Compose states now avoid unnecessary release allocations during media animation, drag, and history scrolling.
+
+### Added
+
+- Swipe Up can now either dismiss a notification or run the source app's real Mark Read action, with a global default plus per-app and stable Android conversation overrides.
+- Swipe gestures use a light pre-threshold tick, a slightly stronger one-time threshold tick, one short confirmation for Dismiss, and two short confirmations for Mark Read.
+- After three manual Mark Read actions for the same app or Android conversation, a non-intrusive Smart Island card can offer to make Mark Read the permanent Swipe Up behavior for that scope.
+
+### Fixed
+
+- Removed all direct `am task focus` calls: on the Android 17 beta running on Pixel 8 Pro, that system command can crash Android's task manager. Window recall now uses a normal freeform launch instead.
+- The notification ban button now updates the active listener immediately, removes all current cards from that package, and persists the package ban without allowing reposted group/ongoing notifications through.
+- Side parking no longer sends Home when a sibling freeform window exists: the sibling stays visible and receives the controls. With no sibling, the launcher remains the expected destination.
+- A real Home now preserves every tracked freeform session as an individual side bubble, rather than leaving a second window inaccessible behind the launcher.
+- Bubble recall restores the exact parked task and uses Android's native ActivityOptions path, avoiding duplicate tasks and the Android 17 `am task focus` crash path.
+- Removed an accidental Shizuku task query on every ordinary foreground-window event after controls were hidden.
+- Notification History initially composes 40 cards and loads additional entries in batches of 40, avoiding the previous up-to-1,000-card composition spike while retaining the full stored log.
+- Saving, opening, or deleting one history entry no longer re-queries up to 1,000 SQLite rows after every operation.
+- Shizuku one-tap setup now preserves other enabled accessibility services and notification listeners instead of replacing their secure-setting lists.
+
 ## [5.4.1] - 2026-08-28
 
 ### Added

@@ -48,6 +48,9 @@ data class SmartIslandSettings(
     val showOnLockScreen: Boolean = false,
     val lockScreenPrivacy: String = "AppIconOnly",
     val showNotificationActions: Boolean = true,
+    val notificationSwipeUpAction: String = NotificationSwipeAction.Dismiss.storedValue,
+    val notificationSwipeUpAppOverrides: Map<String, String> = emptyMap(),
+    val notificationSwipeUpConversationOverrides: Map<String, String> = emptyMap(),
     val hideFromNotificationShade: Boolean = true,
     val liveActivitiesEnabled: Boolean = true,
     val navigationEnabled: Boolean = true,
@@ -82,7 +85,7 @@ data class SmartIslandSettings(
         const val MIN_EXPANDED_PANEL_GAP = -32f
         const val MAX_EXPANDED_PANEL_GAP = 80f
         const val MIN_WIDGET_PAGE_HEIGHT_PERCENT = 30f
-        const val MAX_WIDGET_PAGE_HEIGHT_PERCENT = 100f
+        const val MAX_WIDGET_PAGE_HEIGHT_PERCENT = 80f
         const val DEFAULT_WIDGET_PAGE_HEIGHT_PERCENT = 60f
         const val MIN_CORNER_RADIUS = 8f
         const val MAX_CORNER_RADIUS = 40f

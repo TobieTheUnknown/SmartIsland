@@ -75,6 +75,9 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val ShowOnLockScreen = booleanPreferencesKey("show_on_lock_screen")
         val LockScreenPrivacy = stringPreferencesKey("lock_screen_privacy")
         val ShowNotificationActions = booleanPreferencesKey("show_notification_actions")
+        val NotificationSwipeUpAction = stringPreferencesKey("notification_swipe_up_action")
+        val NotificationSwipeUpAppOverrides = stringSetPreferencesKey("notification_swipe_up_app_overrides")
+        val NotificationSwipeUpConversationOverrides = stringSetPreferencesKey("notification_swipe_up_conversation_overrides")
         val HideFromNotificationShade = booleanPreferencesKey("hide_from_notification_shade")
         val LiveActivitiesEnabled = booleanPreferencesKey("live_activities_enabled")
         val NavigationEnabled = booleanPreferencesKey("navigation_enabled")
@@ -223,8 +226,12 @@ class SmartIslandSettingsRepository(private val context: Context) {
                 widgetPages = widgetPages.ifEmpty { defaults.widgetPages },
                 widgetLayouts = widgetLayouts,
                 widgetPageHeightPercent = prefs[Keys.WidgetPageHeightPercent]
-                    ?.takeIf {
-                        it == 0f || it in SmartIslandSettings.MIN_WIDGET_PAGE_HEIGHT_PERCENT..SmartIslandSettings.MAX_WIDGET_PAGE_HEIGHT_PERCENT
+                    ?.takeIf { it.isFinite() }
+                    ?.let { stored ->
+                        if (stored <= 0f) 0f else stored.coerceIn(
+                            SmartIslandSettings.MIN_WIDGET_PAGE_HEIGHT_PERCENT,
+                            SmartIslandSettings.MAX_WIDGET_PAGE_HEIGHT_PERCENT
+                        )
                     }
                     ?: defaults.widgetPageHeightPercent,
                 islandTabOrder = islandTabOrder,
@@ -236,6 +243,15 @@ class SmartIslandSettingsRepository(private val context: Context) {
                     ?: defaults.lockScreenPrivacy,
                 showNotificationActions = prefs[Keys.ShowNotificationActions]
                     ?: defaults.showNotificationActions,
+                notificationSwipeUpAction = NotificationSwipeAction.fromStored(
+                    prefs[Keys.NotificationSwipeUpAction]
+                ).storedValue,
+                notificationSwipeUpAppOverrides = decodeSwipeOverrides(
+                    prefs[Keys.NotificationSwipeUpAppOverrides]
+                ),
+                notificationSwipeUpConversationOverrides = decodeSwipeOverrides(
+                    prefs[Keys.NotificationSwipeUpConversationOverrides]
+                ),
                 hideFromNotificationShade = prefs[Keys.HideFromNotificationShade]
                     ?: defaults.hideFromNotificationShade,
                 liveActivitiesEnabled = prefs[Keys.LiveActivitiesEnabled]
@@ -487,6 +503,25 @@ class SmartIslandSettingsRepository(private val context: Context) {
     suspend fun setShowNotificationActions(value: Boolean) = editSafely {
         it[Keys.ShowNotificationActions] = value
     }
+    suspend fun setNotificationSwipeUpAction(value: NotificationSwipeAction) = editSafely {
+        it[Keys.NotificationSwipeUpAction] = value.storedValue
+    }
+    suspend fun setNotificationSwipeUpAppOverride(packageName: String, value: NotificationSwipeAction?) =
+        editSafely { prefs ->
+            val overrides = decodeSwipeOverrides(prefs[Keys.NotificationSwipeUpAppOverrides]).toMutableMap()
+            if (value == null) overrides.remove(packageName) else overrides[packageName] = value.storedValue
+            prefs[Keys.NotificationSwipeUpAppOverrides] = encodeSwipeOverrides(overrides)
+        }
+    suspend fun setNotificationSwipeUpConversationOverride(scopeKey: String, value: NotificationSwipeAction?) =
+        editSafely { prefs ->
+            val overrides = decodeSwipeOverrides(prefs[Keys.NotificationSwipeUpConversationOverrides]).toMutableMap()
+            if (value == null) overrides.remove(scopeKey) else overrides[scopeKey] = value.storedValue
+            prefs[Keys.NotificationSwipeUpConversationOverrides] = encodeSwipeOverrides(overrides)
+        }
+    suspend fun resetNotificationSwipeOverrides() = editSafely { prefs ->
+        prefs.remove(Keys.NotificationSwipeUpAppOverrides)
+        prefs.remove(Keys.NotificationSwipeUpConversationOverrides)
+    }
     suspend fun setHideFromNotificationShade(value: Boolean) = editSafely {
         it[Keys.HideFromNotificationShade] = value
     }
@@ -571,12 +606,30 @@ class SmartIslandSettingsRepository(private val context: Context) {
     private fun validColor(value: Long?, fallback: Long): Long =
         value?.takeIf { it != 0L } ?: fallback
 
+    private fun decodeSwipeOverrides(entries: Set<String>?): Map<String, String> =
+        entries.orEmpty().mapNotNull { entry ->
+            val separator = entry.indexOf(OVERRIDE_SEPARATOR)
+            if (separator <= 0) return@mapNotNull null
+            val key = entry.substring(0, separator).takeIf { it.length <= MAX_OVERRIDE_KEY_LENGTH }
+                ?: return@mapNotNull null
+            val action = NotificationSwipeAction.fromStored(entry.substring(separator + 1)).storedValue
+            key to action
+        }.toMap()
+
+    private fun encodeSwipeOverrides(overrides: Map<String, String>): Set<String> =
+        overrides.mapNotNullTo(mutableSetOf()) { (key, value) ->
+            key.takeIf { it.isNotBlank() && it.length <= MAX_OVERRIDE_KEY_LENGTH }
+                ?.let { "$it$OVERRIDE_SEPARATOR${NotificationSwipeAction.fromStored(value).storedValue}" }
+        }
+
     private companion object {
         const val TAG = "SmartIslandSettings"
         const val MAX_SHORTCUTS = 8
         const val MAX_WIDGETS_PER_PAGE = 3
         const val MAX_WIDGET_PAGES = 12
         const val MAX_PACKAGE_NAME_LENGTH = 255
+        const val MAX_OVERRIDE_KEY_LENGTH = 768
+        const val OVERRIDE_SEPARATOR = '\t'
         const val MIN_ARGB_COLOR = 0x01000000L
         const val MAX_ARGB_COLOR = 0xFFFFFFFFL
         const val ALPHA_SHIFT = 24

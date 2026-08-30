@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.AppLaunchMode
+import com.agupta07505.smartisland.data.SmartIslandCommand
 import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandNotification
 import com.agupta07505.smartisland.ui.bounceClick
@@ -261,12 +262,17 @@ fun NotificationExpanded(
                     modifier = Modifier
                         .size(28.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF222222))
-                        .bounceClick {
+                            .background(Color(0xFF222222))
+                            .bounceClick {
                             scope.launch {
-                                val settingsRepository = com.agupta07505.smartisland.data.SmartIslandSettingsRepository(context)
-                                settingsRepository.setDisabledNotificationPackages(
-                                    settings.disabledNotificationPackages + notification.packageName
+                                // Persist first: a SharedFlow command can be missed while the
+                                // notification listener is reconnecting after a system restart.
+                                SmartIslandRepositories.settingsRepository(context)
+                                    .setDisabledNotificationPackages(
+                                        settings.disabledNotificationPackages + notification.packageName
+                                    )
+                                SmartIslandRepositories.notificationRepository(context).sendCommand(
+                                    SmartIslandCommand.BanNotificationPackage(notification.packageName)
                                 )
                             }
                             onActionCompleted("Ignoré")

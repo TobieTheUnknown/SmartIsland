@@ -268,7 +268,7 @@ fun AndroidWidgetsSettings(
                     }
                 )
                 Text(
-                    "100 % remplit l’espace disponible tout en conservant une marge de 12 dp autour du panneau.",
+                    "80 % utilise la hauteur maximale. La page Widgets conserve une marge basse de 12 dp et des marges latérales doublées.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

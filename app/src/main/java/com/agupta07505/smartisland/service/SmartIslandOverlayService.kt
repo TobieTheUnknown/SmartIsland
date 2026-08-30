@@ -238,7 +238,7 @@ class SmartIslandOverlayService : AccessibilityService() {
             overlayOwners.resume()
             ViewModelProvider(
                 overlayOwners,
-                IslandViewModel.provideFactory(repository, notificationRepository)
+                IslandViewModel.provideFactory(this, repository, notificationRepository)
             )[IslandViewModel::class.java]
         }
         if (initializedViewModel == null) {
@@ -537,7 +537,6 @@ class SmartIslandOverlayService : AccessibilityService() {
                     val insets = args[0]
                     val isExpanded = viewModel.expanded.value
                     val isGone = view.visibility == android.view.View.GONE
-                    android.util.Log.d(TAG, "onComputeInternalInsets callback: isExpanded=$isExpanded isGone=$isGone")
                     if (isGone) {
                         setTouchableInsetsMethod.invoke(insets, TOUCHABLE_INSETS_REGION)
                         val region = touchableRegionField.get(insets) as android.graphics.Region
@@ -576,7 +575,6 @@ class SmartIslandOverlayService : AccessibilityService() {
                         val right = (mainLeftPx + groupWidthPx + touchPaddingPx).toInt()
                         val bottom = pillHeightPx.toInt()
                         
-                        android.util.Log.d(TAG, "onComputeInternalInsets: region set to ($left, $top, $right, $bottom), isSplitMode=$isSplitMode")
                         val region = touchableRegionField.get(insets) as android.graphics.Region
                         region.set(left, top, right, bottom)
                     }

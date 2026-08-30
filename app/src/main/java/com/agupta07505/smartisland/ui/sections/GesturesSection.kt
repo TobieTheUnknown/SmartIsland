@@ -105,7 +105,7 @@ fun GesturesSection() {
                         GestureSummaryBadge(icon = Icons.Rounded.ArrowDownward, label = "Swipe ↓", sub = "Window", color = Color(0xFF10B981), modifier = Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GestureSummaryBadge(icon = Icons.Rounded.ArrowUpward, label = "Swipe ↑", sub = "Dismiss / close", color = Color(0xFFEF4444), modifier = Modifier.weight(1f))
+                        GestureSummaryBadge(icon = Icons.Rounded.ArrowUpward, label = "Swipe ↑", sub = "Read / dismiss", color = Color(0xFF38BDF8), modifier = Modifier.weight(1f))
                         GestureSummaryBadge(icon = Icons.Rounded.Swipe, label = "Swipe ↔", sub = "Switch", color = Color(0xFFA855F7), modifier = Modifier.weight(1f))
                         Spacer(Modifier.weight(1f))
                     }
@@ -174,12 +174,12 @@ fun GesturesSection() {
                 actionBadge = "Dismiss Notification / Collapse Apps",
                 badgeColor = Color(0xFFEF4444),
                 icon = Icons.Rounded.ArrowUpward,
-                overview = "On a notification, dismiss only the active card. On a dock app, collapse Smart Island without launching anything.",
+                overview = "On a notification, run the configured Mark Read or Dismiss action on only the active card. On a dock app, collapse Smart Island without launching anything.",
                 steps = listOf(
                     "Touch Position: touch the expanded notification card or the desired app icon.",
                     "Finger Motion: swipe upward toward the top bezel. The app or notification follows your finger while a colored action target appears underneath.",
                     "Threshold: continue until the haptic confirmation, then release.",
-                    "Result: a notification leaves the stack and the next one appears; an app swipe simply retracts Smart Island."
+                    "Result: Smart Island performs the real app action when Mark Read is available, or dismisses that notification, then shows the next card. Two short pulses confirm Read; one confirms Dismiss."
                 ),
                 proTip = "If you release your finger before reaching the swipe threshold, spring physics smoothly restores the card back to center."
             )
@@ -226,7 +226,7 @@ private fun NotificationTutorialDialog(onDismiss: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     val pages = listOf(
         Triple("Welcome to Smart Island", "The pill gathers apps, notifications and media. Tap it to expand; tap outside it to close.", Icons.Rounded.Notifications),
-        Triple("One card, four gestures", "Tap: full screen. Hold: split screen. Swipe down: window. Swipe up: dismiss exactly this notification.", Icons.Rounded.TouchApp),
+        Triple("One card, four gestures", "Tap: full screen. Hold: split screen. Swipe down: window. Swipe up: Mark Read or dismiss exactly this notification, depending on Settings.", Icons.Rounded.TouchApp),
         Triple("Media stays predictable", "Drag the timeline horizontally to seek. Vertical card gestures are locked away from the timeline, so they do not move playback.", Icons.Rounded.MusicNote),
         Triple("Make it yours", "Apps & Notifications controls filtering and learning. App Shortcuts configures the dock. Widgets configures pages. Gesture Guide is always available here.", Icons.Rounded.Settings)
     )

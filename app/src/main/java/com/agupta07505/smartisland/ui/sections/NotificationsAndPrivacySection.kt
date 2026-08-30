@@ -47,6 +47,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +77,8 @@ import com.agupta07505.smartisland.data.AppShortcutProvider
 import com.agupta07505.smartisland.data.LaunchableApp
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
+import com.agupta07505.smartisland.data.NotificationSwipeAction
+import com.agupta07505.smartisland.util.SwipeActionSuggestionManager
 import com.agupta07505.smartisland.util.NotificationFilter
 import com.agupta07505.smartisland.util.OemDeviceRules
 import com.agupta07505.smartisland.util.OemDeviceType
@@ -366,6 +370,40 @@ fun NotificationsAndPrivacySection(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
 
+                Text(
+                    text = "Swipe Up on Notifications",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Dismiss removes the notification. Mark Read runs the app's real read action when available.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NotificationSwipeAction.entries.forEach { action ->
+                        FilterChip(
+                            selected = settings.notificationSwipeUpAction == action.storedValue,
+                            onClick = { scope.launch { repository.setNotificationSwipeUpAction(action) } },
+                            label = {
+                                Text(if (action == NotificationSwipeAction.Dismiss) "Dismiss" else "Mark Read")
+                            }
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            repository.resetNotificationSwipeOverrides()
+                            SwipeActionSuggestionManager.reset(context)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Reset learned swipe choices")
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+
                 ToggleRowItem(
                     title = "Notification Quick Actions",
                     subtitle = "Show actionable buttons like Reply, Mark Read, and Dismiss in expanded card",
@@ -492,7 +530,7 @@ fun NotificationsAndPrivacySection(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Manage notification display and sound playback on a per-app basis",
+                    text = "Manage notification display, sound, and Swipe Up behavior per app. The small text button cycles Default → Lu → Dismiss.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -560,6 +598,7 @@ fun NotificationsAndPrivacySection(
                             app.packageName !in settings.disabledNotificationPackages
                         }
                         val isSoundEnabled = app.packageName !in settings.disabledSoundPackages
+                        val swipeOverride = settings.notificationSwipeUpAppOverrides[app.packageName]
 
                         Row(
                             modifier = Modifier
@@ -586,6 +625,30 @@ fun NotificationsAndPrivacySection(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                TextButton(
+                                    onClick = {
+                                        val next = when (NotificationSwipeAction.fromStored(swipeOverride)) {
+                                            NotificationSwipeAction.Dismiss -> if (swipeOverride == null) {
+                                                NotificationSwipeAction.MarkRead
+                                            } else {
+                                                null
+                                            }
+                                            NotificationSwipeAction.MarkRead -> NotificationSwipeAction.Dismiss
+                                        }
+                                        scope.launch {
+                                            repository.setNotificationSwipeUpAppOverride(app.packageName, next)
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        when (swipeOverride) {
+                                            NotificationSwipeAction.MarkRead.storedValue -> "Lu"
+                                            NotificationSwipeAction.Dismiss.storedValue -> "Dismiss"
+                                            else -> "Default"
+                                        },
+                                        fontSize = 11.sp
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
                                         val updatedSound = if (isSoundEnabled) {

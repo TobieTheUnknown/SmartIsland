@@ -9,6 +9,7 @@ package com.agupta07505.smartisland.util
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.provider.Settings
 import com.agupta07505.smartisland.service.SmartIslandNotificationListenerService
 import com.agupta07505.smartisland.service.SmartIslandOverlayService
 import com.agupta07505.smartisland.data.AppLaunchMode
@@ -21,7 +22,13 @@ import java.io.InputStreamReader
 
 object ShizukuManager {
 
-    data class RunningTaskInfo(val taskId: Int, val bounds: Rect?, val isFreeform: Boolean)
+    private val componentNamePattern = Regex("[A-Za-z0-9._$]+/[A-Za-z0-9._$]+")
+
+    data class RunningTaskInfo(
+        val taskId: Int,
+        val bounds: Rect?,
+        val isFreeform: Boolean
+    )
 
     /**
      * Checks if the Shizuku app is installed on the device.
@@ -72,6 +79,33 @@ object ShizukuManager {
         }
     }
 
+    /**
+     * Adds this app's component to a secure-settings list without disabling another enabled
+     * accessibility service or notification listener. Values are validated before being passed
+     * into Shizuku's shell command.
+     */
+    internal fun mergeColonSeparated(currentList: String, newEntry: String): String {
+        require(componentNamePattern.matches(newEntry)) { "Invalid component name" }
+        return (currentList.split(':') + newEntry)
+            .filter(componentNamePattern::matches)
+            .distinct()
+            .joinToString(":")
+    }
+
+    internal fun getMergedAccessibilityServices(context: Context, serviceComponent: String): String {
+        val current = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        }.getOrNull().orEmpty()
+        return mergeColonSeparated(current, serviceComponent)
+    }
+
+    internal fun getMergedNotificationListeners(context: Context, listenerComponent: String): String {
+        val current = runCatching {
+            Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
+        }.getOrNull().orEmpty()
+        return mergeColonSeparated(current, listenerComponent)
+    }
+
     private fun runShizukuCommands(commands: List<String>): Result<String> {
         if (!hasPermission()) {
             return Result.failure(IllegalStateException("Shizuku permission not granted or service binder offline."))
@@ -119,8 +153,15 @@ object ShizukuManager {
             AppLaunchMode.SplitScreen -> 3
             AppLaunchMode.Freeform -> 5
         }
+        runShizukuCommands(listOf(launchAppWindowCommand(componentName, windowMode, bounds)))
+    }
+
+    internal fun launchAppWindowCommand(componentName: String, windowMode: Int, bounds: Rect?): String {
         val boundsArg = bounds?.let { " --bounds ${it.left},${it.top},${it.right},${it.bottom}" }.orEmpty()
-        runShizukuCommands(listOf("am start --user current -n $componentName --windowingMode $windowMode$boundsArg"))
+        // `am start` stops parsing ActivityManager options after the intent (`-n`). Android 17
+        // therefore rejects a trailing --bounds as an Intent option. Keep every launch option
+        // before the explicit component so freeform recalls and fullscreen restoration work.
+        return "am start --user current --windowingMode $windowMode$boundsArg -n $componentName"
     }
 
     suspend fun findTaskInfo(packageName: String): Result<RunningTaskInfo> = withContext(Dispatchers.IO) {
@@ -166,6 +207,7 @@ object ShizukuManager {
         }
 
         taskCandidates
+            .asSequence()
             .sortedWith(
                 compareByDescending<Candidate> { it.freeform }
                     .thenByDescending { it.visible }
@@ -174,7 +216,11 @@ object ShizukuManager {
             .firstOrNull()
             ?.let { candidate ->
                 val taskBlock = lines.drop(candidate.lineIndex).take(70).joinToString("\n")
-                return RunningTaskInfo(candidate.id, parseTaskBounds(taskBlock), candidate.freeform)
+                return RunningTaskInfo(
+                    taskId = candidate.id,
+                    bounds = parseTaskBounds(taskBlock),
+                    isFreeform = candidate.freeform
+                )
             }
 
         val fallbackPatterns = listOf(
@@ -212,42 +258,25 @@ object ShizukuManager {
         )
     }
 
-    suspend fun focusTask(taskId: Int): Result<String> = withContext(Dispatchers.IO) {
-        if (taskId < 0) return@withContext Result.failure(IllegalArgumentException("Invalid task"))
-        runShizukuCommands(listOf("am task focus $taskId"))
+    /** Sends Android Home without manipulating task focus or injecting activities in another app. */
+    suspend fun backgroundCurrentTask(): Result<String> = withContext(Dispatchers.IO) {
+        runShizukuCommands(listOf("input keyevent KEYCODE_HOME"))
     }
-
-    /**
-     * Leaves a freeform task without removing it. Focusing it first makes the Home event target
-     * the intended activity; Android can then invoke auto-PiP for apps that support it.
-     */
-    suspend fun backgroundTask(taskId: Int, focusAfterTaskId: Int? = null): Result<String> = withContext(Dispatchers.IO) {
-        if (taskId < 0) return@withContext Result.failure(IllegalArgumentException("Invalid task"))
-        if (focusAfterTaskId != null && focusAfterTaskId < 0) {
-            return@withContext Result.failure(IllegalArgumentException("Invalid follow-up task"))
-        }
-        runShizukuCommands(backgroundTaskCommands(taskId, focusAfterTaskId))
-    }
-
-    internal fun backgroundTaskCommands(taskId: Int, focusAfterTaskId: Int?): List<String> =
-        buildList {
-            add("am task focus $taskId")
-            add("input keyevent KEYCODE_HOME")
-            focusAfterTaskId?.let { add("am task focus $it") }
-        }
 
     /**
      * Executes ADB shell commands via Shizuku process on IO dispatcher to auto-grant:
      * - Allow restricted settings (Android 13+)
      * - Usage Access / Usage Stats (GET_USAGE_STATS)
-     * - Accessibility Service & System Alert Window
-     * - Notification Listener Access
+     * - Accessibility Service & System Alert Window, preserving other enabled services
+     * - Notification Listener Access, preserving other enabled listeners
      * - Battery Optimization whitelist
      */
     suspend fun autoGrantAllPermissions(context: Context): Result<String> = withContext(Dispatchers.IO) {
         val pkg = context.packageName
         val accessibilityClass = "$pkg/${SmartIslandOverlayService::class.java.name}"
         val notificationClass = "$pkg/${SmartIslandNotificationListenerService::class.java.name}"
+        val mergedAccessibilityServices = getMergedAccessibilityServices(context, accessibilityClass)
+        val mergedNotificationListeners = getMergedNotificationListeners(context, notificationClass)
 
         val commands = listOf(
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
@@ -258,10 +287,10 @@ object ShizukuManager {
             "appops set $pkg AUTO_START allow",
             "appops set $pkg RUN_IN_BACKGROUND allow",
             "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
-            "settings put secure enabled_accessibility_services $accessibilityClass",
+            "settings put secure enabled_accessibility_services $mergedAccessibilityServices",
             "settings put secure accessibility_enabled 1",
             "cmd notification allow_listener $notificationClass",
-            "settings put secure enabled_notification_listeners $notificationClass",
+            "settings put secure enabled_notification_listeners $mergedNotificationListeners",
             "am set-standby-bucket $pkg active",
             "dumpsys deviceidle whitelist +$pkg"
         )
@@ -284,29 +313,31 @@ object ShizukuManager {
     }
 
     /**
-     * Grants Notification Listener permission via Shizuku.
+     * Grants Notification Listener permission without overwriting another active listener.
      */
     suspend fun grantNotificationListener(context: Context): Result<String> = withContext(Dispatchers.IO) {
         val pkg = context.packageName
         val notificationClass = "$pkg/${SmartIslandNotificationListenerService::class.java.name}"
+        val mergedNotificationListeners = getMergedNotificationListeners(context, notificationClass)
         val commands = listOf(
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
             "cmd notification allow_listener $notificationClass",
-            "settings put secure enabled_notification_listeners $notificationClass"
+            "settings put secure enabled_notification_listeners $mergedNotificationListeners"
         )
         runShizukuCommands(commands)
     }
 
     /**
-     * Grants Accessibility service permission via Shizuku.
+     * Grants Accessibility service permission without overwriting another active service.
      */
     suspend fun grantAccessibility(context: Context): Result<String> = withContext(Dispatchers.IO) {
         val pkg = context.packageName
         val accessibilityClass = "$pkg/${SmartIslandOverlayService::class.java.name}"
+        val mergedAccessibilityServices = getMergedAccessibilityServices(context, accessibilityClass)
         val commands = listOf(
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
             "appops set $pkg BIND_ACCESSIBILITY_SERVICE allow",
-            "settings put secure enabled_accessibility_services $accessibilityClass",
+            "settings put secure enabled_accessibility_services $mergedAccessibilityServices",
             "settings put secure accessibility_enabled 1"
         )
         runShizukuCommands(commands)

@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -47,7 +48,7 @@ fun WavyMusicSeekBar(
     thumbRadius: Dp = 8.dp
 ) {
     val allowContinuousAnimations = LocalContinuousAnimationsEnabled.current
-    var phase by remember { mutableStateOf(0f) }
+    var phase by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(isPlaying, allowContinuousAnimations) {
         if (!isPlaying || !allowContinuousAnimations) return@LaunchedEffect
@@ -68,7 +69,7 @@ fun WavyMusicSeekBar(
     }
 
     var isDragging by remember { mutableStateOf(false) }
-    var dragProgress by remember { mutableStateOf(0f) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
     var seekGestureLocked by remember { mutableStateOf(false) }
     var isHorizontalSeekGesture by remember { mutableStateOf(false) }
 

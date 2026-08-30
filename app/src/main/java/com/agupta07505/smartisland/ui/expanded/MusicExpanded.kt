@@ -39,6 +39,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -98,14 +100,14 @@ fun MusicExpanded(
         }
     }
 
-    var lastSeekTimeMs by remember { mutableStateOf(0L) }
+    var lastSeekTimeMs by remember { mutableLongStateOf(0L) }
 
     var localIsPlaying by remember(notification?.key, notification?.mediaIsPlaying) {
         mutableStateOf(notification?.mediaIsPlaying == true)
     }
 
     var livePositionMs by remember(positionMs, controller) {
-        mutableStateOf(getEstimatedPosition(controller, positionMs))
+        mutableLongStateOf(getEstimatedPosition(controller, positionMs))
     }
 
     if (localIsPlaying && allowContinuousAnimations) {
@@ -214,7 +216,7 @@ fun MusicExpanded(
     var localIsLiked by remember(notification?.key, isLiked) {
         mutableStateOf(isLiked)
     }
-    var repeatMode by remember(notification?.key) { mutableStateOf(0) }
+    var repeatMode by remember(notification?.key) { mutableIntStateOf(0) }
 
     DisposableEffect(controller) {
         if (controller == null) return@DisposableEffect onDispose {}
@@ -424,11 +426,12 @@ fun MusicExpanded(
                                 controller.transportControls.seekTo(newPosition)
                             }
                         } else {
-                            notification?.packageName?.let { pkg ->
-                                SmartIslandRepositories.notificationRepository(context).sendCommand(
-                                    com.agupta07505.smartisland.data.SmartIslandCommand.SeekTo(pkg, newPosition)
+                            SmartIslandRepositories.notificationRepository(context).sendCommand(
+                                com.agupta07505.smartisland.data.SmartIslandCommand.SeekTo(
+                                    notification.packageName,
+                                    newPosition
                                 )
-                            }
+                            )
                         }
                     }
                 },

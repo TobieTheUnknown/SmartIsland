@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
@@ -55,9 +56,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.AppLaunchMode
@@ -66,6 +65,8 @@ import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandMode
 import com.agupta07505.smartisland.model.IslandNotification
 import com.agupta07505.smartisland.data.LaunchableApp
+import com.agupta07505.smartisland.data.NotificationSwipeAction
+import com.agupta07505.smartisland.data.swipeUpActionFor
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
@@ -76,6 +77,7 @@ import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material3.Icon
@@ -98,7 +100,7 @@ fun IslandOverlayView(
     onNotificationSnoozed: (String, Long) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
     onToggleExpanded: () -> Unit,
-    onDismissNotification: (String) -> Unit,
+    onSwipeUpNotification: (String) -> NotificationSwipeAction,
     onOpenFloatingWindow: () -> Unit,
     onOpenControlCenter: () -> Unit,
     statusBarHeight: Float,
@@ -110,23 +112,27 @@ fun IslandOverlayView(
     // Fix #1: rememberUpdatedState ensures the lambda is always fresh
     // even though pointerInput(Unit) never restarts its coroutine
     val currentOnToggle by rememberUpdatedState(onToggleExpanded)
-    val currentOnDismiss by rememberUpdatedState(onDismissNotification)
+    val currentOnSwipeUp by rememberUpdatedState(onSwipeUpNotification)
     val currentOnOpenFloatingWindow by rememberUpdatedState(onOpenFloatingWindow)
     val currentOnOpenControlCenter by rememberUpdatedState(onOpenControlCenter)
     val currentExpanded by rememberUpdatedState(expanded)
-    val haptic = LocalHapticFeedback.current
-
     val scope = rememberCoroutineScope()
-    var dragOffset by remember { mutableStateOf(0f) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
     var gestureThresholdArmed by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    var expandedHomeTab by remember { mutableStateOf(IslandHomeTab.Home.id) }
     val displayMetrics = context.resources.displayMetrics
     val density = LocalDensity.current
     val screenWidth = with(density) { displayMetrics.widthPixels.toDp() }
     val screenHeight = with(density) { displayMetrics.heightPixels.toDp() }
     val screenCenter = screenWidth / 2f
-    val expandedWidth = ((displayMetrics.widthPixels / displayMetrics.density) * EXPANDED_WIDTH_RATIO).dp
+    val expandedWidthRatio = if (expandedHomeTab == IslandHomeTab.Widgets.id) {
+        WIDGET_EXPANDED_WIDTH_RATIO
+    } else {
+        EXPANDED_WIDTH_RATIO
+    }
+    val expandedWidth = ((displayMetrics.widthPixels / displayMetrics.density) * expandedWidthRatio).dp
     val transition = updateTransition(targetState = expanded, label = "islandTransition")
     val verticalGestureProgress = (abs(dragOffset) / (SWIPE_THRESHOLD_DP * displayMetrics.density))
         .coerceIn(0f, 1f)
@@ -231,9 +237,9 @@ fun IslandOverlayView(
 
     val safeIndex = selectedIndex.coerceIn(0, (notifications.size - 1).coerceAtLeast(0))
     val activeNotification = notifications.getOrNull(safeIndex)
+    val activeSwipeUpAction = activeNotification?.let(settings::swipeUpActionFor)
     val currentActiveNotificationKey by rememberUpdatedState(activeNotification?.key)
     val activeMode = activeNotification?.mode ?: IslandMode.Empty
-    var expandedHomeTab by remember { mutableStateOf(IslandHomeTab.Home.id) }
     var expandedAppsPageVisible by remember { mutableStateOf(false) }
     LaunchedEffect(expanded, settings.mediaNotificationsEnabled) {
         if (expanded) {
@@ -252,19 +258,16 @@ fun IslandOverlayView(
         }
     }
 
-    // Tactile spring scale bounce animation when switching active items between pill and circle
+    // Short, bounded transition: it also runs when the item key changes at the same index.
     val switchScaleAnim = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(selectedIndex) {
+    LaunchedEffect(activeNotification?.key, selectedIndex) {
         switchScaleAnim.animateTo(
-            targetValue = 0.88f,
-            animationSpec = tween(60, easing = FastOutSlowInEasing)
+            targetValue = 0.94f,
+            animationSpec = tween(45, easing = FastOutSlowInEasing)
         )
         switchScaleAnim.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
-            )
+            animationSpec = tween(85, easing = FastOutSlowInEasing)
         )
     }
 
@@ -360,7 +363,11 @@ fun IslandOverlayView(
     ) {
 
         if (currentExpanded && verticalGestureProgress > 0f) {
-            val actionColor = if (dragOffset < 0f) Color(0xFFEF4444) else Color(0xFF10B981)
+            val actionColor = when {
+                dragOffset > 0f -> Color(0xFF10B981)
+                activeSwipeUpAction == NotificationSwipeAction.MarkRead -> Color(0xFF38BDF8)
+                else -> Color(0xFFEF4444)
+            }
             Box(
                 modifier = Modifier
                     .width(safeWidth)
@@ -378,7 +385,11 @@ fun IslandOverlayView(
             ) {
                 Icon(
                     imageVector = if (dragOffset < 0f) {
-                        Icons.Rounded.ArrowUpward
+                        if (activeSwipeUpAction == NotificationSwipeAction.MarkRead) {
+                            Icons.Rounded.DoneAll
+                        } else {
+                            Icons.Rounded.ArrowUpward
+                        }
                     } else {
                         Icons.AutoMirrored.Rounded.OpenInNew
                     },
@@ -456,6 +467,8 @@ fun IslandOverlayView(
                         var gestureAxis: GestureAxis? = null
                         var totalDragX = 0f
                         var totalDragY = 0f
+                        var preThresholdHapticSent = false
+                        var thresholdHapticSent = false
 
                         val holdJob = scope.launch {
                             kotlinx.coroutines.delay(HOLD_GESTURE_THRESHOLD_MS)
@@ -475,27 +488,39 @@ fun IslandOverlayView(
                                 val totalElapsedMs = System.currentTimeMillis() - pressTimeMs
                                 val swipeUpThreshold = -SWIPE_THRESHOLD_DP * displayMetrics.density
                                 val swipeDownThreshold = SWIPE_THRESHOLD_DP * displayMetrics.density
+                                val fastSwipeDistance = FAST_SWIPE_MIN_DISTANCE_DP * displayMetrics.density
+                                val isFastSwipe = totalElapsedMs <= FAST_SWIPE_MAX_DURATION_MS
 
                                 if (gestureAxis != GestureAxis.Horizontal && currentExpanded) {
-                                    if (isDragging && dragOffset < swipeUpThreshold) {
+                                    if (isDragging && (
+                                            dragOffset < swipeUpThreshold ||
+                                                (isFastSwipe && dragOffset < -fastSwipeDistance)
+                                            )
+                                    ) {
                                         gestureCommitted = true
                                         val start = dragOffset
                                         val keyToDismiss = currentActiveNotificationKey
                                         scope.launch {
                                             androidx.compose.animation.core.Animatable(start).animateTo(
                                                 -DRAG_EXIT_OFFSET_DP * displayMetrics.density,
-                                                tween(150, easing = FastOutSlowInEasing)
+                                                tween(120, easing = FastOutSlowInEasing)
                                             ) { dragOffset = value }
-                                            keyToDismiss?.let(currentOnDismiss)
+                                            val performedAction = keyToDismiss?.let(currentOnSwipeUp)
+                                                ?: NotificationSwipeAction.Dismiss
+                                            performSwipeResultHaptic(context, performedAction)
                                             dragOffset = 0f
                                         }
-                                    } else if (isDragging && dragOffset > swipeDownThreshold) {
+                                    } else if (isDragging && (
+                                            dragOffset > swipeDownThreshold ||
+                                                (isFastSwipe && dragOffset > fastSwipeDistance)
+                                            )
+                                    ) {
                                         gestureCommitted = true
                                         val start = dragOffset
                                         scope.launch {
                                             androidx.compose.animation.core.Animatable(start).animateTo(
                                                 DRAG_EXIT_OFFSET_DP * displayMetrics.density,
-                                                tween(150, easing = FastOutSlowInEasing)
+                                                tween(120, easing = FastOutSlowInEasing)
                                             ) { dragOffset = value }
                                             currentOnOpenFloatingWindow()
                                             dragOffset = 0f
@@ -548,8 +573,15 @@ fun IslandOverlayView(
                                             DRAG_MAX_OFFSET_DP * displayMetrics.density
                                         )
                                         val crossedThreshold = abs(dragOffset) >= SWIPE_THRESHOLD_DP * displayMetrics.density
-                                        if (crossedThreshold && !gestureThresholdArmed) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        val crossedPreThreshold = abs(dragOffset) >=
+                                            SWIPE_THRESHOLD_DP * PRE_THRESHOLD_RATIO * displayMetrics.density
+                                        if (crossedPreThreshold && !preThresholdHapticSent) {
+                                            preThresholdHapticSent = true
+                                            performGestureProgressHaptic(context, threshold = false)
+                                        }
+                                        if (crossedThreshold && !thresholdHapticSent) {
+                                            thresholdHapticSent = true
+                                            performGestureProgressHaptic(context, threshold = true)
                                         }
                                         gestureThresholdArmed = crossedThreshold
                                     }
@@ -878,7 +910,11 @@ private fun SecondaryBubbleContent(
 
 // Animation specs
 private const val EXPANDED_WIDTH_RATIO = 0.95f
+private const val WIDGET_EXPANDED_WIDTH_RATIO = 0.90f
 private const val SWIPE_THRESHOLD_DP = 35f
+private const val PRE_THRESHOLD_RATIO = 0.55f
+private const val FAST_SWIPE_MIN_DISTANCE_DP = 22f
+private const val FAST_SWIPE_MAX_DURATION_MS = 220L
 private const val EXPANDED_BOTTOM_MARGIN_DP = 12
 private const val MIN_EXPANDED_HEIGHT_DP = 250
 private const val AXIS_LOCK_SLOP_DP = 12f
@@ -911,6 +947,54 @@ private fun triggerHapticVibration(context: android.content.Context) {
         }
     }
 }
+
+private fun performGestureProgressHaptic(context: android.content.Context, threshold: Boolean) {
+    vibrateOneShot(
+        context = context,
+        durationMs = if (threshold) 8L else 5L,
+        amplitude = if (threshold) 52 else 28
+    )
+}
+
+private fun performSwipeResultHaptic(
+    context: android.content.Context,
+    action: NotificationSwipeAction
+) {
+    if (action == NotificationSwipeAction.MarkRead &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+    ) {
+        resolveVibrator(context)?.takeIf { it.hasVibrator() }?.vibrate(
+            android.os.VibrationEffect.createWaveform(
+                longArrayOf(0L, 14L, 38L, 14L),
+                intArrayOf(0, 105, 0, 105),
+                -1
+            )
+        )
+    } else {
+        vibrateOneShot(context, durationMs = 16L, amplitude = 90)
+    }
+}
+
+private fun vibrateOneShot(context: android.content.Context, durationMs: Long, amplitude: Int) {
+    runCatching {
+        val vibrator = resolveVibrator(context)?.takeIf { it.hasVibrator() } ?: return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            vibrator.vibrate(android.os.VibrationEffect.createOneShot(durationMs, amplitude))
+        } else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(durationMs)
+        }
+    }
+}
+
+private fun resolveVibrator(context: android.content.Context): android.os.Vibrator? =
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        (context.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager)
+            ?.defaultVibrator
+    } else {
+        @Suppress("DEPRECATION")
+        (context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator)
+    }
 
 internal enum class CompactNotificationShape { MiniPill, Circle }
 

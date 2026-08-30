@@ -113,6 +113,11 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
 
     fun insertEntry(entry: NotificationHistoryEntry): Long {
         return runCatchingLogged(TAG, "Failed to insert notification history entry") {
+            if (entry.mode != "Music" && entryAlreadyRecorded(entry)) {
+                // NotificationListener can replay active notifications after reconnecting. Keep
+                // the history to one row per actual posted notification, not one per callback.
+                return@runCatchingLogged 0L
+            }
             if (entry.mode == "Music") {
                 // Playback updates and restarted sessions should refresh one media-history slot,
                 // not grow the log indefinitely with visually identical player cards.
@@ -142,7 +147,20 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
         } ?: -1L
     }
 
-    fun getAllEntries(limit: Int = 1000): List<NotificationHistoryEntry> {
+    private fun entryAlreadyRecorded(entry: NotificationHistoryEntry): Boolean {
+        return readableDatabase.query(
+            TABLE_HISTORY,
+            arrayOf(COL_ID),
+            "$COL_NOTIF_KEY = ? AND $COL_POST_TIME = ?",
+            arrayOf(entry.notificationKey, entry.postTimeMillis.toString()),
+            null,
+            null,
+            null,
+            "1"
+        ).use { cursor -> cursor.moveToFirst() }
+    }
+
+    fun getAllEntries(limit: Int = 1000, offset: Int = 0): List<NotificationHistoryEntry> {
         return runCatchingLogged(TAG, "Failed to fetch notification history") {
             val list = mutableListOf<NotificationHistoryEntry>()
             val cursor = readableDatabase.query(
@@ -153,7 +171,7 @@ class NotificationHistoryDbHelper(context: Context) : SQLiteOpenHelper(
                 null,
                 null,
                 "$COL_POST_TIME DESC",
-                limit.toString()
+                "$offset,$limit"
             )
             cursor.use { c ->
                 while (c.moveToNext()) {

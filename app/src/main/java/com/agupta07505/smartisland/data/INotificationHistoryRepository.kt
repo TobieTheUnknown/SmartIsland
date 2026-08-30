@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
  */
 interface INotificationHistoryRepository {
     val history: StateFlow<List<NotificationHistoryEntry>>
+    val hasMore: StateFlow<Boolean>
     suspend fun saveEntry(entry: NotificationHistoryEntry)
     suspend fun markAsOpened(notificationKey: String)
     suspend fun deleteEntry(id: Long)
@@ -21,4 +22,5 @@ interface INotificationHistoryRepository {
     suspend fun search(query: String): List<NotificationHistoryEntry>
     suspend fun cleanupOldEntries(retentionHours: Int)
     suspend fun reload()
+    suspend fun loadMore(): Boolean
 }

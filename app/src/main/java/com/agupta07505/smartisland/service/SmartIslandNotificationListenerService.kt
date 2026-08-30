@@ -7,6 +7,7 @@
 
 package com.agupta07505.smartisland.service
 
+import com.agupta07505.smartisland.BuildConfig
 import com.agupta07505.smartisland.util.isCallEnded
 import com.agupta07505.smartisland.util.isDownloadComplete
 import com.agupta07505.smartisland.util.isScreenRecordingComplete
@@ -53,6 +54,10 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class SmartIslandNotificationListenerService : NotificationListenerService() {
+    private inline fun debugLog(message: () -> String) {
+        if (BuildConfig.DEBUG) android.util.Log.d(TAG, message())
+    }
+
     // Keys we have canceled ourselves to make island-only. Keeps island copy alive.
     private val suppressedKeys = ConcurrentHashMap<String, Long>()
     /** A stopped player the user dismissed stays local-hidden until it genuinely plays again. */
@@ -130,6 +135,21 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                             is SmartIslandCommand.CancelNotification -> {
                                 forceCancelNotification(command.key)
                             }
+                            is SmartIslandCommand.BanNotificationPackage -> {
+                                val packageName = command.packageName
+                                // Apply synchronously in the listener before persisting. This closes
+                                // the race where an app reposts an ongoing/group notification while
+                                // DataStore is still writing the ban preference.
+                                currentSettings = currentSettings.copy(
+                                    disabledNotificationPackages = currentSettings.disabledNotificationPackages + packageName
+                                )
+                                notificationRepository.removeNotificationsForPackage(packageName)
+                                serviceScope.launch {
+                                    repository.setDisabledNotificationPackages(
+                                        currentSettings.disabledNotificationPackages
+                                    )
+                                }
+                            }
                             is SmartIslandCommand.SeekTo -> {
                                 bestControllerFor(command.packageName)
                                     ?.transportControls
@@ -181,7 +201,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         runCatchingLogged(TAG, "onNotificationPosted callback failed") {
         if (sbn.packageName == packageName) return@runCatchingLogged
         if (isPersistentlyDismissed(sbn)) {
-            android.util.Log.d(TAG, "Keeping previously dismissed snapshot out of Island: ${sbn.key}")
+            debugLog { "Keeping previously dismissed snapshot out of Island: ${sbn.key}" }
             return@runCatchingLogged
         }
 
@@ -196,7 +216,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
             // summary can cascade to its child message notifications, making the island
             // briefly expand and then lose the actual mail card. Children are handled and
             // suppressed individually; the empty summary normally disappears on its own.
-            android.util.Log.d(TAG, "Ignoring group summary without cancelling children: ${sbn.key} pkg=${sbn.packageName}")
+            debugLog { "Ignoring group summary without cancelling children: ${sbn.key} pkg=${sbn.packageName}" }
             pendingRemovals.remove(sbn.key)?.cancel()
             return@runCatchingLogged
         }
@@ -229,7 +249,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 if (shouldBeIslandOnly(notification, modeQuick)) {
                     markSuppressed(sbn.key)
                     runCatchingLogged(TAG, "Immediate cancel failed") { cancelNotification(sbn.key) }
-                    android.util.Log.d(TAG, "Immediate island-only suppress: ${sbn.key}")
+                    debugLog { "Immediate island-only suppress: ${sbn.key}" }
                 }
             }
         } catch (e: Exception) {
@@ -257,7 +277,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                     return@runSuspendCatchingLogged
                 }
 
-                android.util.Log.d(TAG, "Processing island-only async: key=${sbn.key}")
+                debugLog { "Processing island-only async: key=${sbn.key}" }
                 handleNotificationPosted(sbn, settings)
             }
         }
@@ -271,7 +291,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
      */
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap?, reason: Int) {
         runCatchingLogged(TAG, "onNotificationRemoved callback failed") {
-        android.util.Log.d(TAG, "onNotificationRemoved: key=${sbn.key} pkg=${sbn.packageName} reason=$reason")
+        debugLog { "onNotificationRemoved: key=${sbn.key} pkg=${sbn.packageName} reason=$reason" }
 
         pendingRemovals.remove(sbn.key)?.cancel()
 
@@ -284,12 +304,12 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                     // It was cancelled by this listener to keep it out of the system shade.
                     // Explicit user actions clear the suppression marker before cancelling,
                     // so an intentionally dismissed card still disappears immediately.
-                    android.util.Log.d(TAG, "Listener-cancel for suppressed key, keeping island: ${sbn.key}")
+                    debugLog { "Listener-cancel for suppressed key, keeping island: ${sbn.key}" }
                     return@runSuspendCatchingLogged
                 }
 
                 // Removed by posting app, user, or framework timeout.
-                android.util.Log.d(TAG, "Genuinely removed, cleaning up: ${sbn.key}")
+                debugLog { "Genuinely removed, cleaning up: ${sbn.key}" }
                 clearSuppressed(sbn.key)
                 clearPersistentlyDismissed(sbn.key)
                 notificationRepository.removeNotification(sbn.key)
@@ -303,7 +323,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
     // Keep the no-arg override as a fallback (some OEMs may only call this one).
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         runCatchingLogged(TAG, "onNotificationRemoved fallback callback failed") {
-        android.util.Log.d(TAG, "onNotificationRemoved (no reason): key=${sbn.key} pkg=${sbn.packageName}")
+        debugLog { "onNotificationRemoved (no reason): key=${sbn.key} pkg=${sbn.packageName}" }
 
         pendingRemovals.remove(sbn.key)?.cancel()
 
@@ -317,11 +337,11 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 val isRecentInitialSuppression = (now - lastSuppressedTime) < INITIAL_SUPPRESSION_WINDOW_MS
 
                 if (isRecentInitialSuppression) {
-                    android.util.Log.d(TAG, "Suppressed key recently (<1.5s), keeping island: ${sbn.key}")
+                    debugLog { "Suppressed key recently (<1.5s), keeping island: ${sbn.key}" }
                     return@runSuspendCatchingLogged
                 }
 
-                android.util.Log.d(TAG, "Removing from island repo: ${sbn.key}")
+                debugLog { "Removing from island repo: ${sbn.key}" }
                 clearSuppressed(sbn.key)
                 clearPersistentlyDismissed(sbn.key)
                 notificationRepository.removeNotification(sbn.key)
@@ -336,7 +356,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         super.onListenerConnected()
         isSystemConnected = true
         runCatchingLogged(TAG, "onListenerConnected callback failed") {
-            android.util.Log.d(TAG, "onListenerConnected")
+            debugLog { "onListenerConnected" }
             serviceScope.launch {
                 runSuspendCatchingLogged(TAG, "ListenerConnected failed") {
                     val settings = repository.settings.first()
@@ -350,7 +370,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                     cleanupPersistentlyDismissed(activeSnapshots)
                     val active = activeSnapshots.filterNot(::isPersistentlyDismissed)
 
-                    android.util.Log.d(TAG, "ListenerConnected: ${active.size} active, overlayReady=$overlayReady")
+                    debugLog { "ListenerConnected: ${active.size} active, overlayReady=$overlayReady" }
 
                     active.forEach { sbn ->
                         val mode = sbn.notification.toIslandMode(
@@ -422,7 +442,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
             settings.navigationEnabled,
             settings.deviceType
         )
-        android.util.Log.d(TAG, "handleNotificationPosted: mode=$mode key=${sbn.key} title=${extras.getCharSequence(Notification.EXTRA_TITLE)}")
+        debugLog { "handleNotificationPosted: mode=$mode key=${sbn.key} title=${extras.getCharSequence(Notification.EXTRA_TITLE)}" }
 
         val shouldIslandOnly = shouldBeIslandOnly(notification, mode)
 
@@ -465,7 +485,12 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                     title = title,
                     pendingIntent = action.actionIntent,
                     isQuickReply = isReply,
-                    remoteInputKey = remoteInput?.resultKey ?: "key_text_reply"
+                    remoteInputKey = remoteInput?.resultKey ?: "key_text_reply",
+                    semanticAction = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        action.semanticAction
+                    } else {
+                        0
+                    }
                 )
             }
         }.orEmpty()
@@ -513,6 +538,11 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString()
             ?: notification.tickerText?.toString()
             ?: (if (mode == IslandMode.Stopwatch) "Running" else if (mode == IslandMode.Timer) "Running" else "")
+        val conversationId = notification.shortcutId?.takeIf { it.isNotBlank() }
+        val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)
+            ?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?: notifTitle.takeIf { conversationId != null && it.isNotBlank() }
 
         notificationRepository.postNotification(
             IslandNotification(
@@ -525,6 +555,8 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 icon = loadAppIconBitmap(sbn.packageName),
                 largeIcon = mediaInfo?.artwork ?: notification.loadLargeIconBitmap(),
                 actionIntents = actions,
+                conversationId = conversationId,
+                conversationTitle = conversationTitle,
                 category = notification.category,
                 progress = extras.getInt(Notification.EXTRA_PROGRESS, 0),
                 progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0),
@@ -755,10 +787,10 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                     }
                     val stillActive = activeNotifications.any { it.key == key }
                     if (!stillActive) {
-                        android.util.Log.d(TAG, "Successfully suppressed after ${attempt + 1} attempts: $key")
+                        debugLog { "Successfully suppressed after ${attempt + 1} attempts: $key" }
                         return@runSuspendCatchingLogged
                     }
-                    android.util.Log.d(TAG, "Still active after attempt ${attempt + 1}, retrying: $key")
+                    debugLog { "Still active after attempt ${attempt + 1}, retrying: $key" }
                     runCatchingLogged(TAG, "cancel retry $attempt failed") {
                         cancelNotification(key)
                     }

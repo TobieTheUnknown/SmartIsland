@@ -20,6 +20,8 @@ data class IslandNotification(
     val icon: Bitmap? = null,
     val largeIcon: Bitmap? = null,
     val actionIntents: List<IslandNotificationAction> = emptyList(),
+    val conversationId: String? = null,
+    val conversationTitle: String? = null,
     val category: String? = null,
     val progress: Int = 0,
     val progressMax: Int = 0,
@@ -47,5 +49,18 @@ data class IslandNotificationAction(
     val title: String,
     val pendingIntent: PendingIntent?,
     val isQuickReply: Boolean = false,
-    val remoteInputKey: String? = null
-)
+    val remoteInputKey: String? = null,
+    val semanticAction: Int = 0
+) {
+    val isMarkAsRead: Boolean
+        get() {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
+                semanticAction == android.app.Notification.Action.SEMANTIC_ACTION_MARK_AS_READ
+            ) return true
+            val normalized = title.lowercase()
+            return normalized.contains("mark as read") ||
+                normalized.contains("mark read") ||
+                normalized.contains("marquer comme lu") ||
+                normalized == "lu" || normalized == "read"
+        }
+}

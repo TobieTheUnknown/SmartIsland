@@ -94,7 +94,7 @@ fun OverlayIsland(
         onNotificationSnoozed = { key, durationMillis -> viewModel.snoozeNotification(key, durationMillis) },
         onLaunchApp = onLaunchApp,
         onToggleExpanded = { viewModel.toggleExpanded() },
-        onDismissNotification = { key -> viewModel.dismissNotification(key) },
+        onSwipeUpNotification = { key -> viewModel.swipeUpNotification(key) },
         onOpenFloatingWindow = onOpenFloatingWindow,
         onOpenControlCenter = onOpenControlCenter,
         statusBarHeight = statusBarHeight,

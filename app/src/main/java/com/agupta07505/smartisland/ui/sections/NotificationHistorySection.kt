@@ -73,15 +73,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -143,11 +148,14 @@ fun NotificationHistorySection(
     }
 
     val historyEntries by resolvedHistoryRepo.history.collectAsState(initial = emptyList())
+    val historyHasMore by resolvedHistoryRepo.hasMore.collectAsState(initial = true)
     var searchQuery by remember { mutableStateOf("") }
     var showClearAllConfirm by remember { mutableStateOf(false) }
     var selectedEntryForDetails by remember { mutableStateOf<NotificationHistoryEntry?>(null) }
     var retentionMenuExpanded by remember { mutableStateOf(false) }
     var islandFilter by remember { mutableStateOf(HistoryIslandFilter.All) }
+    var visibleEntryLimit by remember { mutableIntStateOf(HISTORY_INITIAL_VISIBLE_ENTRIES) }
+    var loadMoreRequested by remember { mutableStateOf(false) }
 
     val filteredEntries = remember(historyEntries, searchQuery, islandFilter) {
         val q = searchQuery.trim().lowercase(Locale.getDefault())
@@ -165,8 +173,25 @@ fun NotificationHistorySection(
         }
     }
 
-    val groupedByDay = remember(filteredEntries) {
-        groupEntriesByDay(filteredEntries)
+    LaunchedEffect(searchQuery, islandFilter) {
+        visibleEntryLimit = HISTORY_INITIAL_VISIBLE_ENTRIES
+    }
+    LaunchedEffect(loadMoreRequested) {
+        if (loadMoreRequested) {
+            if (visibleEntryLimit < filteredEntries.size) {
+                visibleEntryLimit += HISTORY_VISIBLE_PAGE_SIZE
+            } else if (historyHasMore) {
+                resolvedHistoryRepo.loadMore()
+            }
+            loadMoreRequested = false
+        }
+    }
+
+    val visibleEntries = remember(filteredEntries, visibleEntryLimit) {
+        filteredEntries.take(visibleEntryLimit)
+    }
+    val groupedByDay = remember(visibleEntries) {
+        groupEntriesByDay(visibleEntries)
     }
 
     if (showClearAllConfirm) {
@@ -560,6 +585,22 @@ fun NotificationHistorySection(
                             )
                         }
                     }
+                }
+                if (visibleEntries.size < filteredEntries.size || historyHasMore) {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .onGloballyPositioned { coordinates ->
+                                val viewportBottom = context.resources.displayMetrics.heightPixels.toFloat()
+                                val sentinelBounds: Rect = coordinates.boundsInWindow()
+                                if (sentinelBounds.top <= viewportBottom + HISTORY_PREFETCH_DISTANCE_DP *
+                                    context.resources.displayMetrics.density
+                                ) {
+                                    loadMoreRequested = true
+                                }
+                            }
+                    )
                 }
             }
         }
@@ -964,3 +1005,7 @@ private fun isSameDay(cal1: Calendar, cal2: Calendar): Boolean {
     return cal1.get(Calendar.YEAR) == cal2.get(Calendar.YEAR) &&
         cal1.get(Calendar.DAY_OF_YEAR) == cal2.get(Calendar.DAY_OF_YEAR)
 }
+
+private const val HISTORY_INITIAL_VISIBLE_ENTRIES = 40
+private const val HISTORY_VISIBLE_PAGE_SIZE = 40
+private const val HISTORY_PREFETCH_DISTANCE_DP = 240f

@@ -52,6 +52,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -502,7 +504,7 @@ private fun AudioVisualizer(
                     idleValue = min
                 )
             } else {
-                remember { mutableStateOf(min) }
+                remember { mutableFloatStateOf(min) }
             }
             
             Box(
@@ -519,7 +521,7 @@ private fun AudioVisualizer(
 @Composable
 internal fun CallTimer(postTimeMillis: Long, color: Color) {
     var elapsedSeconds by remember(postTimeMillis) {
-        mutableStateOf(((System.currentTimeMillis() - postTimeMillis) / 1000).coerceAtLeast(0L))
+        mutableLongStateOf(((System.currentTimeMillis() - postTimeMillis) / 1000).coerceAtLeast(0L))
     }
     LaunchedEffect(postTimeMillis) {
         while (true) {
@@ -942,7 +944,7 @@ internal fun TimerCountdown(notification: IslandNotification?, color: Color) {
         } else {
             0L
         }
-        mutableStateOf(rem)
+        mutableLongStateOf(rem)
     }
 
     LaunchedEffect(notification?.key, targetTime, isPaused) {
@@ -983,7 +985,7 @@ internal fun StopwatchTimer(notification: IslandNotification?, color: Color) {
     }
 
     var elapsedSeconds by remember(notification?.key, startTime) {
-        mutableStateOf(((System.currentTimeMillis() - startTime) / 1000L).coerceAtLeast(0L))
+        mutableLongStateOf(((System.currentTimeMillis() - startTime) / 1000L).coerceAtLeast(0L))
     }
 
     LaunchedEffect(notification?.key, startTime, isPaused) {

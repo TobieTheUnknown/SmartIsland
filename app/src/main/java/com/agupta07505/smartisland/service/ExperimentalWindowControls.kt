@@ -6,7 +6,9 @@
 
 package com.agupta07505.smartisland.service
 
+import android.app.ActivityOptions
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
@@ -48,7 +50,8 @@ class ExperimentalWindowControls(
         val restoreBounds: Rect,
         val handle: View,
         var onLeft: Boolean,
-        var centerY: Int
+        var centerY: Int,
+        var restoring: Boolean = false
     )
     private data class ParkingSlot(
         val onLeft: Boolean,
@@ -76,12 +79,12 @@ class ExperimentalWindowControls(
     private var activePackageName: String? = null
     private var activeBounds: Rect? = null
     private var activeParkingSlot: ParkingSlot? = null
-    /** Last regular app seen below the active freeform task; used after a Home-based park. */
+    /** Last regular app seen below the active freeform task. */
     private var lastBackgroundPackage: String? = null
-    private var syntheticHomeDeadlineMs = 0L
     private var controlsMinimized = false
     private var lastOverlayUpdate = 0L
     private var lastResizeSubmit = 0L
+    private var lastForegroundReconcileAt = 0L
     private var lastControlBounds: Rect? = null
     private var resyncJob: Job? = null
 
@@ -128,6 +131,7 @@ class ExperimentalWindowControls(
             foregroundPackage == "com.android.systemui"
         ) return
         val packageName = activePackageName
+        if (packageName == null) return
         if (foregroundPackage != packageName) {
             val target = trackedWindows.values.firstOrNull { it.packageName == foregroundPackage }
             if (target == null) {
@@ -144,6 +148,12 @@ class ExperimentalWindowControls(
             }
             return
         }
+        // Window-state events are chatty (dialogs, IME, media controls).  A shell dumpsys for
+        // every event was enough to make control recovery feel sluggish on Android 17.  Keep the
+        // first pending reconciliation and coalesce follow-up events for a short interval.
+        val now = SystemClock.uptimeMillis()
+        if (now - lastForegroundReconcileAt < FOREGROUND_RECONCILE_THROTTLE_MS) return
+        lastForegroundReconcileAt = now
         resyncJob?.cancel()
         resyncJob = scope.launch {
             delay(FOREGROUND_RECONCILE_DELAY_MS)
@@ -167,11 +177,6 @@ class ExperimentalWindowControls(
 
     /** HOME should clear transient window chrome, while keeping enough task state to restore it. */
     fun hideForHome() {
-        // Parking a single task also sends HOME to that task. Do not mistake that synthetic
-        // event for a real launcher visit and collapse every other freeform window with it.
-        if (android.os.SystemClock.elapsedRealtime() <= syntheticHomeDeadlineMs) {
-            return
-        }
         parkBubbleWindowsAfterRealHome()
         if (activeTaskId == null) return
         hideActiveControls()
@@ -367,23 +372,31 @@ class ExperimentalWindowControls(
 
     private fun backgroundActiveTask() {
         val taskId = activeTaskId ?: return
+        val sibling = trackedWindows.values.firstOrNull { it.taskId != taskId }
         val restorePackage = lastBackgroundPackage
-        trackedWindows.remove(taskId)
-        removeActiveViews()
-        activeTaskId = null
-        activePackageName = null
-        activeBounds = null
-        activeParkingSlot = null
-        controlsMinimized = false
-        PerformanceDiagnostics.setWindowControlsVisible(false)
         scope.launch {
-            syntheticHomeDeadlineMs = android.os.SystemClock.elapsedRealtime() + SYNTHETIC_HOME_GUARD_MS
-            val restoreTaskId = restorePackage?.let { ShizukuManager.findTaskId(it).getOrNull() }
-            ShizukuManager.backgroundTask(taskId, restoreTaskId)
-                .onFailure { android.util.Log.w(TAG, "Unable to background task $taskId", it) }
-            if (restoreTaskId == null && restorePackage != null) {
-                launchPackage(restorePackage, AppLaunchMode.Fullscreen, bounds = null)
+            val transition = if (sibling != null) {
+                launchPackage(sibling.packageName, AppLaunchMode.Freeform, sibling.bounds)
+            } else {
+                ShizukuManager.backgroundCurrentTask().also { result ->
+                    if (result.isSuccess && restorePackage != null) {
+                        launchPackage(restorePackage, AppLaunchMode.Fullscreen, null)
+                    }
+                }
             }
+            transition
+                .onFailure { android.util.Log.w(TAG, "Unable to background task $taskId", it) }
+                .onSuccess {
+                    trackedWindows.remove(taskId)
+                    removeActiveViews()
+                    activeTaskId = null
+                    activePackageName = null
+                    activeBounds = null
+                    activeParkingSlot = null
+                    controlsMinimized = false
+                    PerformanceDiagnostics.setWindowControlsVisible(false)
+                    sibling?.let { activate(it.taskId, it.bounds, it.packageName, it.parkingSlot) }
+                }
         }
     }
 
@@ -392,27 +405,33 @@ class ExperimentalWindowControls(
         val packageName = activePackageName ?: return
         val restoreBounds = Rect(activeBounds ?: return)
         val nextWindow = trackedWindows.values.firstOrNull { it.taskId != taskId }
-        val restorePackage = lastBackgroundPackage
-        removeActiveViews()
-        createParkedBubble(taskId, packageName, restoreBounds, onLeft, centerY)
-        trackedWindows.remove(taskId)
-        activeTaskId = null
-        activePackageName = null
-        activeBounds = null
-        activeParkingSlot = null
-        controlsMinimized = false
-        PerformanceDiagnostics.setWindowControlsVisible(false)
         scope.launch {
-            syntheticHomeDeadlineMs = android.os.SystemClock.elapsedRealtime() + SYNTHETIC_HOME_GUARD_MS
-            // Prefer a tracked freeform sibling. Otherwise, restore the full-screen app that
-            // was underneath instead of leaving the user at Home.
-            val restoreTaskId = nextWindow?.taskId
-                ?: restorePackage?.let { ShizukuManager.findTaskId(it).getOrNull() }
-            ShizukuManager.backgroundTask(taskId, restoreTaskId)
-                .onFailure { android.util.Log.w(TAG, "Unable to park task $taskId", it) }
-            if (restoreTaskId == null && restorePackage != null) {
-                launchPackage(restorePackage, AppLaunchMode.Fullscreen, bounds = null)
+            // Android 17 clamps freeform bounds back into the display, so an off-screen resize
+            // cannot hide one task.  Put the known sibling above it instead: the parked task
+            // remains alive below, while every sibling stays visible and interactive.
+            val transition = if (nextWindow != null) {
+                launchPackage(nextWindow.packageName, AppLaunchMode.Freeform, nextWindow.bounds)
+            } else {
+                ShizukuManager.backgroundCurrentTask()
             }
+            transition
+                .onFailure { android.util.Log.w(TAG, "Unable to park task $taskId", it) }
+                .onSuccess {
+                    removeActiveViews()
+                    createParkedBubble(taskId, packageName, restoreBounds, onLeft, centerY)
+                    trackedWindows.remove(taskId)
+                    activeTaskId = null
+                    activePackageName = null
+                    activeBounds = null
+                    activeParkingSlot = null
+                    controlsMinimized = false
+                    PerformanceDiagnostics.setWindowControlsVisible(false)
+                    // The remaining window is still on screen: immediately put its controls on
+                    // top rather than waiting for a Home/focus accessibility event.
+                    nextWindow?.let { sibling ->
+                        activate(sibling.taskId, sibling.bounds, sibling.packageName, sibling.parkingSlot)
+                    }
+                }
         }
     }
 
@@ -453,27 +472,31 @@ class ExperimentalWindowControls(
     }
 
     private fun restoreParkedWindow(parked: ParkedTask) {
+        if (parked.restoring) return
+        parked.restoring = true
         Toast.makeText(context, "Ouverture…", Toast.LENGTH_SHORT).show()
         scope.launch {
-            var info = ShizukuManager.findTaskInfo(parked.packageName).getOrNull()
-            if (info == null || !info.isFreeform || info.bounds == null) {
-                launchPackage(parked.packageName, AppLaunchMode.Freeform, parked.restoreBounds)
-                delay(TASK_RELAUNCH_SETTLE_MS)
-                info = ShizukuManager.findTaskInfo(parked.packageName).getOrNull()
-            }
-            val actualTaskId = info?.taskId
-            if (actualTaskId == null) {
+            // Restore the exact task that was parked.  Looking it up by package created a
+            // duplicate task when the same app had been launched more than once.
+            val resize = ShizukuManager.resizeTask(parked.taskId, parked.restoreBounds)
+            if (resize.isFailure) {
+                parked.restoring = false
+                android.util.Log.w(TAG, "Unable to restore parked task", resize.exceptionOrNull())
                 Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            parked.taskId = actualTaskId
+            val launch = launchPackage(parked.packageName, AppLaunchMode.Freeform, parked.restoreBounds)
+            if (launch.isFailure) {
+                parked.restoring = false
+                android.util.Log.w(TAG, "Unable to foreground restored task", launch.exceptionOrNull())
+                Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             parkedTasks.entries.removeAll { it.value === parked }
             removeView(parked.handle)
-            ShizukuManager.resizeTask(actualTaskId, parked.restoreBounds)
-            ShizukuManager.focusTask(actualTaskId)
             activate(
-                actualTaskId,
-                info.bounds ?: parked.restoreBounds,
+                parked.taskId,
+                parked.restoreBounds,
                 parked.packageName,
                 ParkingSlot(parked.onLeft, parked.centerY)
             )
@@ -497,11 +520,29 @@ class ExperimentalWindowControls(
         mode: AppLaunchMode,
         bounds: Rect?
     ): Result<String> {
-        val component = context.packageManager.getLaunchIntentForPackage(packageName)
-            ?.component
-            ?.flattenToShortString()
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return Result.failure(IllegalStateException("No launcher activity for $packageName"))
-        return ShizukuManager.launchAppWindow(component, mode, bounds)
+        // Android 17 can leave a shell-launched freeform task behind the foreground task.
+        // The AccessibilityService context is allowed to launch the activity directly, and this
+        // is the same safe ActivityOptions path used by the Island app dock.
+        return runCatching {
+            // Reorder the existing task. MULTIPLE_TASK was creating a new hidden freeform root
+            // for each bubble tap on Android 17.
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            if (mode == AppLaunchMode.Fullscreen) {
+                context.startActivity(launchIntent)
+            } else {
+                val options = ActivityOptions.makeBasic()
+                if (mode == AppLaunchMode.Freeform && bounds != null) options.setLaunchBounds(bounds)
+                val bundle = options.toBundle() ?: android.os.Bundle()
+                bundle.putInt(
+                    "android.activity.windowingMode",
+                    if (mode == AppLaunchMode.SplitScreen) WINDOWING_MODE_SPLIT_SCREEN_PRIMARY else WINDOWING_MODE_FREEFORM
+                )
+                context.startActivity(launchIntent, bundle)
+            }
+            "Native activity launch requested"
+        }
     }
 
     private fun reconcileTaskIdentity(packageName: String, newTaskId: Int, bounds: Rect) {
@@ -523,13 +564,18 @@ class ExperimentalWindowControls(
     private fun parkBubbleWindowsAfterRealHome() {
         rememberActiveWindow()
         val activeId = activeTaskId
+        val screenCenter = screenBounds().centerX()
         val windowsToPark = trackedWindows.values
-            .filter { it.parkingSlot != null }
             .toList()
         val activeWillBeParked = windowsToPark.any { it.taskId == activeId }
         if (activeWillBeParked) removeActiveViews()
         windowsToPark.forEach { window ->
-            val slot = window.parkingSlot ?: return@forEach
+            // A real Home hides every freeform task. Preserve every known task as a bubble,
+            // including a second window that has not previously been side-parked.
+            val slot = window.parkingSlot ?: ParkingSlot(
+                onLeft = window.bounds.centerX() < screenCenter,
+                centerY = window.bounds.centerY()
+            )
             createParkedBubble(window.taskId, window.packageName, window.bounds, slot.onLeft, slot.centerY)
             trackedWindows.remove(window.taskId)
         }
@@ -880,6 +926,8 @@ class ExperimentalWindowControls(
             abs(rawX - screenWidth / 2f) <= islandHalfWidthPx
 
         const val TAG = "WindowControls"
+        const val WINDOWING_MODE_FREEFORM = 5
+        const val WINDOWING_MODE_SPLIT_SCREEN_PRIMARY = 3
         const val HANDLE_WIDTH_DP = 70
         const val HANDLE_HEIGHT_DP = 18
         const val HANDLE_VISUAL_INSET_X_DP = 6
@@ -900,9 +948,8 @@ class ExperimentalWindowControls(
         const val DOUBLE_TAP_TIMEOUT_MS = 350L
         const val BUBBLE_LONG_PRESS_MS = 420L
         const val FOREGROUND_RECONCILE_DELAY_MS = 90L
-        const val TASK_RELAUNCH_SETTLE_MS = 260L
+        const val FOREGROUND_RECONCILE_THROTTLE_MS = 450L
         const val OVERLAY_FRAME_MS = 32L
         const val RESIZE_COMMAND_INTERVAL_MS = 33L
-        const val SYNTHETIC_HOME_GUARD_MS = 750L
     }
 }

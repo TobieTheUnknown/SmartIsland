@@ -7,6 +7,7 @@
 
 package com.agupta07505.smartisland.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,9 +15,12 @@ import com.agupta07505.smartisland.data.INotificationRepository
 import com.agupta07505.smartisland.data.SmartIslandCommand
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
+import com.agupta07505.smartisland.data.NotificationSwipeAction
+import com.agupta07505.smartisland.data.swipeUpActionFor
 import com.agupta07505.smartisland.model.IslandMode
 import com.agupta07505.smartisland.model.IslandNotification
 import com.agupta07505.smartisland.util.runSuspendCatchingLogged
+import com.agupta07505.smartisland.util.SwipeActionSuggestionManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -31,7 +35,8 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalCoroutinesApi::class)
 class IslandViewModel(
     private val settingsRepo: SmartIslandSettingsRepository,
-    val notificationRepo: INotificationRepository
+    val notificationRepo: INotificationRepository,
+    private val appContext: Context? = null
 ) : ViewModel() {
 
     val settings = settingsRepo.settings.stateIn(
@@ -228,8 +233,32 @@ class IslandViewModel(
         collapse()
     }
 
-    fun completeNotificationAction(key: String, feedback: String? = null) {
+    /** Executes the configured semantic action and returns the action actually performed. */
+    fun swipeUpNotification(key: String): NotificationSwipeAction {
+        val notification = visibleNotifications.value.firstOrNull { it.key == key }
+            ?: return NotificationSwipeAction.Dismiss
+        val configured = settings.value.swipeUpActionFor(notification)
+        if (configured == NotificationSwipeAction.MarkRead) {
+            val markRead = notification.actionIntents.firstOrNull { it.isMarkAsRead && it.pendingIntent != null }
+            if (markRead != null) {
+                val sent = runCatching { markRead.pendingIntent?.send() }.isSuccess
+                if (sent) {
+                    completeNotificationAction(key, "Lu", learnFromAction = false)
+                    return NotificationSwipeAction.MarkRead
+                }
+            }
+        }
+        dismissNotification(key)
+        return NotificationSwipeAction.Dismiss
+    }
+
+    fun completeNotificationAction(
+        key: String,
+        feedback: String? = null,
+        learnFromAction: Boolean = true
+    ) {
         val list = visibleNotifications.value
+        val completedNotification = list.firstOrNull { it.key == key }
         val removedIndex = list.indexOfFirst { it.key == key }
         val hasNextNotification = list.any { it.key != key }
         if (removedIndex >= 0 && selectedIndex.value >= list.lastIndex && hasNextNotification) {
@@ -237,6 +266,14 @@ class IslandViewModel(
         }
         notificationRepo.removeNotification(key)
         notificationRepo.sendCommand(SmartIslandCommand.CancelNotification(key))
+        if (learnFromAction && feedback == "Lu" && completedNotification != null && appContext != null) {
+            SwipeActionSuggestionManager.recordManualMarkRead(
+                appContext,
+                completedNotification,
+                settings.value,
+                notificationRepo
+            )
+        }
         if (hasNextNotification) {
             feedback?.let(::showActionFeedback)
             resetAutoCollapseTimer()
@@ -275,12 +312,13 @@ class IslandViewModel(
         private const val TAG = "IslandViewModel"
         private const val ACTION_FEEDBACK_DURATION_MS = 1_600L
         fun provideFactory(
+            context: Context,
             settingsRepo: SmartIslandSettingsRepository,
             notificationRepo: INotificationRepository
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return IslandViewModel(settingsRepo, notificationRepo) as T
+                return IslandViewModel(settingsRepo, notificationRepo, context.applicationContext) as T
             }
         }
     }
