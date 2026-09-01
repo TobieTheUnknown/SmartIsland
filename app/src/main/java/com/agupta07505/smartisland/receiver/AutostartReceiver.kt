@@ -43,7 +43,14 @@ class AutostartReceiver : BroadcastReceiver() {
                         "Failed handling autostart broadcast"
                     ) {
                         val settings = settingsRepository.settings.first()
-                        if (settings.enabled && ShizukuManager.hasPermission()) {
+                        // Permissions already survive a normal reboot and unlock. Replaying a
+                        // long privileged script on every USER_PRESENT event wastes battery and
+                        // can race Shizuku's own startup. A package replacement is the only case
+                        // where reapplying the user's one-tap setup is useful.
+                        if (action == Intent.ACTION_MY_PACKAGE_REPLACED &&
+                            settings.enabled &&
+                            ShizukuManager.hasPermission()
+                        ) {
                             ShizukuManager.autoGrantAllPermissions(context)
                         }
                     }

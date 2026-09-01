@@ -285,7 +285,10 @@ fun IslandExpandedContent(
         ) {
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                // Do not compose neighbouring cards during the first expansion.  Some app
+                // actions/icons are expensive to inflate; compose the next page only when the
+                // user begins moving towards it.
+                beyondViewportPageCount = 0,
                 modifier = Modifier
                     .fillMaxWidth()
                     // unbounded = true: pages measure at natural height even when parent Box has explicit height

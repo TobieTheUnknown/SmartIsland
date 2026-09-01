@@ -9,6 +9,7 @@ package com.agupta07505.smartisland
 
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 @HiltAndroidApp
 class SmartIslandApp : Application() {
@@ -18,27 +19,14 @@ class SmartIslandApp : Application() {
     }
 
     private fun bypassHiddenApis() {
-        try {
-            val forName = Class::class.java.getDeclaredMethod("forName", String::class.java)
-            val getDeclaredMethod = Class::class.java.getDeclaredMethod(
-                "getDeclaredMethod",
-                String::class.java,
-                arrayOf<Class<*>>().javaClass
-            )
-            
-            val vmRuntimeClass = forName.invoke(null, "dalvik.system.VMRuntime") as Class<*>
-            val getRuntime = getDeclaredMethod.invoke(vmRuntimeClass, "getRuntime", null) as java.lang.reflect.Method
-            val setHiddenApiExemptions = getDeclaredMethod.invoke(
-                vmRuntimeClass,
-                "setHiddenApiExemptions",
-                arrayOf(arrayOf<String>().javaClass)
-            ) as java.lang.reflect.Method
-            
-            val vmRuntime = getRuntime.invoke(null)
-            setHiddenApiExemptions.invoke(vmRuntime, arrayOf("L") as Any)
-            android.util.Log.d("SmartIslandApp", "Successfully bypassed Hidden API restrictions (unsealed reflection)")
-        } catch (e: Exception) {
-            android.util.Log.e("SmartIslandApp", "Failed to bypass Hidden API restrictions", e)
-        }
+        runCatching { HiddenApiBypass.addHiddenApiExemptions("L") }
+            .onSuccess {
+                android.util.Log.d("SmartIslandApp", "Hidden API bridge initialized")
+            }
+            .onFailure { error ->
+                // Shizuku shell commands and all public Android features stay available when
+                // the optional bridge is blocked by a particular OS build.
+                android.util.Log.w("SmartIslandApp", "Hidden API bridge unavailable", error)
+            }
     }
 }

@@ -15,6 +15,8 @@ import com.agupta07505.smartisland.service.SmartIslandOverlayService
 import com.agupta07505.smartisland.data.AppLaunchMode
 import android.graphics.Rect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
@@ -106,38 +108,80 @@ object ShizukuManager {
         return mergeColonSeparated(current, listenerComponent)
     }
 
-    private fun runShizukuCommands(commands: List<String>): Result<String> {
+    /**
+     * Runs controlled shell commands one at a time.  A joined `sh -c "a; b; c"` reports only
+     * the status of its last statement, which made the old permission screen claim success when
+     * an earlier command had failed on a particular OEM.
+     */
+    private suspend fun runShizukuCommands(commands: List<String>): Result<String> = coroutineScope {
         if (!hasPermission()) {
-            return Result.failure(IllegalStateException("Shizuku permission not granted or service binder offline."))
+            return@coroutineScope Result.failure(IllegalStateException("Shizuku permission not granted or service binder offline."))
         }
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val result = runCatching {
-            val fullScript = commands.joinToString("; ")
-            val newProcessMethod = Shizuku::class.java.getDeclaredMethod(
-                "newProcess",
-                Array<String>::class.java,
-                Array<String>::class.java,
-                String::class.java
-            ).apply { isAccessible = true }
-
-            val process = newProcessMethod.invoke(null, arrayOf("sh", "-c", fullScript), null, null) as Process
-
-            val output = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
-            val error = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
-            val exitCode = process.waitFor()
-
-            if (exitCode == 0) {
-                output.ifBlank { "Shizuku command completed successfully." }
-            } else {
-                throw RuntimeException("Shizuku command error (exit $exitCode): $error $output")
-            }
+            require(commands.isNotEmpty()) { "No Shizuku command requested" }
+            buildString {
+                commands.forEach { command ->
+                    appendLine(runShizukuCommand(command).getOrElse { error -> throw error })
+                }
+            }.trim().ifBlank { "Shizuku command completed successfully." }
         }
         PerformanceDiagnostics.recordShizukuCommand(
             isResize = commands.any { it.startsWith("am task resize ") },
             elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt,
             succeeded = result.isSuccess
         )
-        return result
+        result
+    }
+
+    /** Executes one internal command while always draining both process pipes. */
+    private suspend fun runShizukuCommand(command: String): Result<String> = coroutineScope {
+        runCatching {
+            val newProcessMethod = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            ).apply { isAccessible = true }
+            val process = newProcessMethod.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+            // stdout and stderr must be drained concurrently. Reading them serially can block a
+            // Shizuku child process which writes enough diagnostics to fill the other pipe.
+            val outputReader = async(Dispatchers.IO) {
+                BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
+            }
+            val errorReader = async(Dispatchers.IO) {
+                BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
+            }
+            val exitCode = withContext(Dispatchers.IO) { process.waitFor() }
+            val output = outputReader.await()
+            val error = errorReader.await()
+            if (exitCode == 0) output.ifBlank { "Shizuku command completed successfully." }
+            else throw RuntimeException("Shizuku command error (exit $exitCode): $error $output")
+        }
+    }
+
+    /**
+     * Some vendor app-ops do not exist on a stock Pixel.  Core settings must still succeed;
+     * vendor-only tuning is deliberately best effort and reported rather than silently masking
+     * a real failure in the core setup.
+     */
+    private suspend fun runShizukuSetup(
+        required: List<String>,
+        optional: List<String>
+    ): Result<String> {
+        if (required.isNotEmpty()) {
+            val coreResult = runShizukuCommands(required)
+            if (coreResult.isFailure) return coreResult
+        } else if (!hasPermission()) {
+            return Result.failure(IllegalStateException("Shizuku permission not granted or service binder offline."))
+        }
+        val skipped = optional.count { runShizukuCommands(listOf(it)).isFailure }
+        return Result.success(
+            buildString {
+                append("Smart Island permissions configured.")
+                if (skipped > 0) append(" $skipped vendor-specific adjustment(s) unavailable.")
+            }
+        )
     }
 
     suspend fun launchAppWindow(
@@ -167,6 +211,24 @@ object ShizukuManager {
     suspend fun findTaskInfo(packageName: String): Result<RunningTaskInfo> = withContext(Dispatchers.IO) {
         if (!packageName.matches(Regex("[A-Za-z0-9._]+"))) {
             return@withContext Result.failure(IllegalArgumentException("Unsafe package name"))
+        }
+        // Prefer ActivityTaskManager through Shizuku's shell Binder. `dumpsys` output is an
+        // implementation detail that has already changed across Android releases. The legacy
+        // parser remains a compatibility fallback when the hidden service is unavailable.
+        val directTasks = ShizukuTaskBridge.listTasks()
+        if (directTasks.isSuccess) {
+            return@withContext directTasks.mapCatching { tasks ->
+                tasks.asSequence()
+                    .filter { it.packageName == packageName }
+                    .sortedWith(
+                        compareByDescending<ShizukuTaskBridge.Snapshot> { it.isFreeform }
+                            .thenByDescending { it.isVisible }
+                            .thenByDescending { it.taskId }
+                    )
+                    .firstOrNull()
+                    ?.let { task -> RunningTaskInfo(task.taskId, task.bounds, task.isFreeform) }
+                    ?: throw IllegalStateException("No running task found for $packageName")
+            }
         }
         runShizukuCommands(listOf("dumpsys activity activities $packageName")).mapCatching { output ->
             parseTaskInfo(output, packageName)
@@ -258,9 +320,31 @@ object ShizukuManager {
         )
     }
 
-    /** Sends Android Home without manipulating task focus or injecting activities in another app. */
-    suspend fun backgroundCurrentTask(): Result<String> = withContext(Dispatchers.IO) {
-        runShizukuCommands(listOf("input keyevent KEYCODE_HOME"))
+    /**
+     * Attempts Android's task-level minimize primitive through the ActivityTaskManager Binder.
+     * No HOME fallback exists on purpose: a failed minimize must never hide unrelated windows.
+     */
+    suspend fun minimizeTask(taskId: Int): Result<String> = withContext(Dispatchers.IO) {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val result = ShizukuTaskBridge.minimizeAndVerify(taskId).map { "Task minimized." }
+        PerformanceDiagnostics.recordShizukuCommand(
+            isResize = false,
+            elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt,
+            succeeded = result.isSuccess
+        )
+        result
+    }
+
+    /** Brings an already-running task forward without recreating the app activity. */
+    suspend fun bringTaskToFront(taskId: Int): Result<String> = withContext(Dispatchers.IO) {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val result = ShizukuTaskBridge.bringToFrontAndVerify(taskId).map { "Task foregrounded." }
+        PerformanceDiagnostics.recordShizukuCommand(
+            isResize = false,
+            elapsedMs = android.os.SystemClock.elapsedRealtime() - startedAt,
+            succeeded = result.isSuccess
+        )
+        result
     }
 
     /**
@@ -278,23 +362,24 @@ object ShizukuManager {
         val mergedAccessibilityServices = getMergedAccessibilityServices(context, accessibilityClass)
         val mergedNotificationListeners = getMergedNotificationListeners(context, notificationClass)
 
-        val commands = listOf(
+        val required = listOf(
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
             "appops set $pkg GET_USAGE_STATS allow",
             "appops set $pkg SYSTEM_ALERT_WINDOW allow",
-            "appops set $pkg BIND_ACCESSIBILITY_SERVICE allow",
             "appops set $pkg POST_NOTIFICATION allow",
-            "appops set $pkg AUTO_START allow",
-            "appops set $pkg RUN_IN_BACKGROUND allow",
-            "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
             "settings put secure enabled_accessibility_services $mergedAccessibilityServices",
             "settings put secure accessibility_enabled 1",
             "cmd notification allow_listener $notificationClass",
-            "settings put secure enabled_notification_listeners $mergedNotificationListeners",
+            "settings put secure enabled_notification_listeners $mergedNotificationListeners"
+        )
+        val optional = listOf(
+            "appops set $pkg AUTO_START allow",
+            "appops set $pkg RUN_IN_BACKGROUND allow",
+            "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
             "am set-standby-bucket $pkg active",
             "dumpsys deviceidle whitelist +$pkg"
         )
-        runShizukuCommands(commands)
+        runShizukuSetup(required, optional)
     }
 
     /**
@@ -302,14 +387,14 @@ object ShizukuManager {
      */
     suspend fun grantOemAutostartAndKillProtection(context: Context): Result<String> = withContext(Dispatchers.IO) {
         val pkg = context.packageName
-        val commands = listOf(
+        val optional = listOf(
             "appops set $pkg AUTO_START allow",
             "appops set $pkg RUN_IN_BACKGROUND allow",
             "appops set $pkg RUN_ANY_IN_BACKGROUND allow",
             "am set-standby-bucket $pkg active",
             "dumpsys deviceidle whitelist +$pkg"
         )
-        runShizukuCommands(commands)
+        runShizukuSetup(required = emptyList(), optional = optional)
     }
 
     /**
@@ -336,7 +421,6 @@ object ShizukuManager {
         val mergedAccessibilityServices = getMergedAccessibilityServices(context, accessibilityClass)
         val commands = listOf(
             "appops set $pkg ACCESS_RESTRICTED_SETTINGS allow",
-            "appops set $pkg BIND_ACCESSIBILITY_SERVICE allow",
             "settings put secure enabled_accessibility_services $mergedAccessibilityServices",
             "settings put secure accessibility_enabled 1"
         )

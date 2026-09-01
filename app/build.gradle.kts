@@ -136,6 +136,9 @@ dependencies {
     // Rikka Shizuku API
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // Direct Binder calls are used only as an optional Shizuku backend. This avoids parsing
+    // `dumpsys` when the shell identity can read ActivityTaskManager safely.
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 
     debugImplementation(composeBom)
     debugImplementation("androidx.compose.ui:ui-tooling")

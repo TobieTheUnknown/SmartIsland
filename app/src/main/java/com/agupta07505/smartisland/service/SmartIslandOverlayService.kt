@@ -64,6 +64,15 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class SmartIslandOverlayService : AccessibilityService() {
+    private data class OverlayLayoutSignature(
+        val width: Int,
+        val height: Int,
+        val flags: Int,
+        val x: Int,
+        val y: Int,
+        val softInputMode: Int
+    )
+
     private lateinit var windowManager: WindowManager
     @Inject lateinit var repository: SmartIslandSettingsRepository
     @Inject lateinit var notificationRepository: INotificationRepository
@@ -78,6 +87,7 @@ class SmartIslandOverlayService : AccessibilityService() {
     private var torchCallbackRegistered = false
     private var foregroundStarted = false
     private var isTouchableRegionSupported = false
+    private var lastOverlayLayoutSignature: OverlayLayoutSignature? = null
     @Volatile private var destroyed = false
     private var continuousAnimationsAllowed by mutableStateOf(true)
     private var foregroundWindowJob: kotlinx.coroutines.Job? = null
@@ -634,7 +644,8 @@ class SmartIslandOverlayService : AccessibilityService() {
         val isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val isHidden = (!settings.showOnLockScreen && isLocked) || isLandscape
 
-        view.visibility = if (isHidden) android.view.View.GONE else android.view.View.VISIBLE
+        val targetVisibility = if (isHidden) android.view.View.GONE else android.view.View.VISIBLE
+        if (view.visibility != targetVisibility) view.visibility = targetVisibility
 
         val isSplitMode = viewModel.notifications.value.size >= 2
         val h = if (expanded) {
@@ -650,23 +661,35 @@ class SmartIslandOverlayService : AccessibilityService() {
         }
         val isInput = viewModel.isInputActive.value && expanded
         val focusFlags = if (isInput) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val flags = focusFlags or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        val x = if (expanded || isTouchableRegionSupported) 0 else (settings.xOffset * density).toInt()
+        val y = settings.yOffset.dpToPx()
+        val softInputMode = if (isInput) {
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        } else {
+            0
+        }
+        val signature = OverlayLayoutSignature(w, h, flags, x, y, softInputMode)
+        // Notification, input and settings collectors can all arrive around an expansion.  An
+        // identical updateViewLayout still forces a WindowManager traversal, so skip it when the
+        // actual overlay geometry and flags have not changed.
+        if (signature == lastOverlayLayoutSignature) return
+        lastOverlayLayoutSignature = signature
         val params = WindowManager.LayoutParams(
             w,
             h,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            focusFlags or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            flags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = if (expanded || isTouchableRegionSupported) 0 else (settings.xOffset * density).toInt()
-            y = settings.yOffset.dpToPx()
-            if (isInput) {
-                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-            }
+            this.x = x
+            this.y = y
+            this.softInputMode = softInputMode
         }
         runCatchingLogged(TAG, "Failed to update view layout") { 
             windowManager.updateViewLayout(view, params) 
@@ -678,6 +701,7 @@ class SmartIslandOverlayService : AccessibilityService() {
         // Clear the reference before removal so repeated teardown calls are harmless,
         // even when an OEM WindowManager throws while detaching an already-removed view.
         islandView = null
+        lastOverlayLayoutSignature = null
         if (!::windowManager.isInitialized) return
         runCatchingLogged(TAG, "Failed to remove view") {
             if (view.isAttachedToWindow) {
@@ -789,7 +813,9 @@ class SmartIslandOverlayService : AccessibilityService() {
             Toast.makeText(this, "App is no longer available", Toast.LENGTH_SHORT).show()
             return
         }
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        // Reuse the app task whenever possible. MULTIPLE_TASK was creating duplicate roots on
+        // Android 17, which made a parked bubble point at a different task than the visible app.
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         val componentName = launchIntent.component?.flattenToString()
         if (mode != AppLaunchMode.Fullscreen && componentName != null && ShizukuManager.hasPermission()) {
             val bounds = if (mode == AppLaunchMode.Freeform) defaultFreeformBounds() else null

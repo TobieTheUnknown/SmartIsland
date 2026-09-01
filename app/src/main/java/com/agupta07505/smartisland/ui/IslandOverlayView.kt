@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -137,33 +136,31 @@ fun IslandOverlayView(
     val verticalGestureProgress = (abs(dragOffset) / (SWIPE_THRESHOLD_DP * displayMetrics.density))
         .coerceIn(0f, 1f)
 
-    val sizeSpec = spring<androidx.compose.ui.unit.Dp>(
-        dampingRatio = 0.6f,
-        stiffness = 300f
+    // The old bouncy springs kept five layout properties animating for too long during an
+    // expansion.  A short, non-overshooting transition is perceptually smoother and releases
+    // the UI thread sooner, especially when the first expanded card is being composed.
+    val sizeSpec = tween<androidx.compose.ui.unit.Dp>(
+        durationMillis = 190,
+        easing = FastOutSlowInEasing
     )
-    val sizeSpecFloat = spring<Float>(
-        dampingRatio = 0.6f,
-        stiffness = 300f
-    )
-    val heightSpec = spring<androidx.compose.ui.unit.Dp>(
-        // Height must never overshoot its measured content. Overshoot is
-        // especially visible on the compact battery card as empty black space.
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMedium
+    val sizeSpecFloat = tween<Float>(
+        durationMillis = 160,
+        easing = FastOutSlowInEasing
     )
     val alphaSpec = tween<Float>(
-        durationMillis = 280,
+        durationMillis = 150,
         easing = FastOutSlowInEasing
     )
 
-    // FIX: Start from collapsed height so the transition target never jumps
-    // to a hardcoded 160dp. Content measurement updates this within 1-2 frames,
-    // and the spring animation smoothly interpolates to the real height.
-    //
-    // Keyed on `expanded` so it resets to collapsed height on every expand/collapse
-    // cycle, avoiding stale measurements from a previous expansion.
+    val initialExpandedHeight = initialExpandedHeight(
+        notifications.getOrNull(selectedIndex.coerceIn(0, (notifications.size - 1).coerceAtLeast(0)))?.mode,
+        notifications.isEmpty()
+    )
+    // Starting at the collapsed height meant every first expansion performed a second, larger
+    // layout animation as soon as the rich card reported its measured height.  Use a modest
+    // mode-aware estimate; the measured value still wins a frame later.
     var expandedHeight by remember(expanded) {
-        mutableStateOf(if (notifications.isEmpty()) 135.dp else settings.height.dp)
+        mutableStateOf(initialExpandedHeight)
     }
 
     val compactGap = COMPACT_INDICATOR_GAP_DP.dp
@@ -187,11 +184,21 @@ fun IslandOverlayView(
         .coerceAtLeast(MIN_EXPANDED_HEIGHT_DP.dp)
     val isIdleHiding = settings.hideWhenIdle && notifications.isEmpty()
 
-    val width by transition.animateDp(transitionSpec = { sizeSpec }, label = "islandWidth") {
-        if (it) expandedWidth else if (isIdleHiding) 0.dp else settings.width.dp
+    // Animating width/height invalidates measurement of the entire expanded tree every frame.
+    // Keep one target-sized surface and animate its GPU transform instead; the large content is
+    // measured once when expansion starts, not continuously while the pill grows.
+    // Retain the expanded bounds for the collapse animation too; only shrink the layout once
+    // the GPU scale has reached the collapsed pill, avoiding a visible jump on the way back.
+    val surfaceUsesExpandedBounds = transition.currentState || transition.targetState
+    val surfaceWidth = if (surfaceUsesExpandedBounds) expandedWidth else settings.width.dp
+    val surfaceHeight = if (surfaceUsesExpandedBounds) expandedHeight else settings.height.dp
+    val collapsedScaleX = (settings.width.dp / expandedWidth).coerceIn(0.05f, 1f)
+    val collapsedScaleY = (settings.height.dp / expandedHeight).coerceIn(0.05f, 1f)
+    val surfaceScaleX by transition.animateFloat(transitionSpec = { sizeSpecFloat }, label = "islandScaleX") {
+        if (it) 1f else if (isIdleHiding) 0f else if (surfaceUsesExpandedBounds) collapsedScaleX else 1f
     }
-    val height by transition.animateDp(transitionSpec = { heightSpec }, label = "islandHeight") {
-        if (it) expandedHeight else if (isIdleHiding) 0.dp else settings.height.dp
+    val surfaceScaleY by transition.animateFloat(transitionSpec = { sizeSpecFloat }, label = "islandScaleY") {
+        if (it) 1f else if (isIdleHiding) 0f else if (surfaceUsesExpandedBounds) collapsedScaleY else 1f
     }
     val yOffset by transition.animateDp(transitionSpec = { sizeSpec }, label = "islandYOffset") {
         if (it) expandedTopOffset else 0.dp
@@ -231,8 +238,8 @@ fun IslandOverlayView(
         if (it) 0.dp else (-12).dp
     }
 
-    val safeWidth = width.coerceAtLeast(0.dp)
-    val safeHeight = height.coerceAtLeast(0.dp)
+    val safeWidth = surfaceWidth.coerceAtLeast(0.dp)
+    val safeHeight = surfaceHeight.coerceAtLeast(0.dp)
     val safeRadius = radius.coerceAtLeast(0.dp)
 
     val safeIndex = selectedIndex.coerceIn(0, (notifications.size - 1).coerceAtLeast(0))
@@ -429,21 +436,11 @@ fun IslandOverlayView(
                 .graphicsLayer {
                     translationX = animatedXOffset.toPx()
                     translationY = yOffset.toPx() + dragOffset
-                    scaleX = switchScaleAnim.value * (1f - verticalGestureProgress * 0.035f)
-                    scaleY = switchScaleAnim.value * (1f - verticalGestureProgress * 0.035f)
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    scaleX = surfaceScaleX * switchScaleAnim.value * (1f - verticalGestureProgress * 0.035f)
+                    scaleY = surfaceScaleY * switchScaleAnim.value * (1f - verticalGestureProgress * 0.035f)
                     alpha = 1f - verticalGestureProgress * 0.14f
                 }
-                .then(
-                    if (settings.enableShadow && !isIdleHiding) {
-                        Modifier.shadow(
-                            elevation = if (currentExpanded) 22.dp else 14.dp,
-                            shape = RoundedCornerShape(safeRadius),
-                            clip = false,
-                            ambientColor = Color.Black,
-                            spotColor = Color.Black
-                        )
-                    } else Modifier
-                )
                 .clip(RoundedCornerShape(safeRadius))
                 .background(Color.Black)
                 .pointerInput(displayMetrics.density, isInputActive, expanded, notifications.isEmpty(), expandedHomeTab, expandedAppsPageVisible) {
@@ -688,17 +685,6 @@ fun IslandOverlayView(
                         scaleX = secondaryScale * switchScaleAnim.value
                         scaleY = secondaryScale * switchScaleAnim.value
                     }
-                    .then(
-                        if (settings.enableShadow) {
-                            Modifier.shadow(
-                                elevation = 12.dp,
-                                shape = RoundedCornerShape(secondaryBubbleCorner),
-                                clip = false,
-                                ambientColor = Color.Black,
-                                spotColor = Color.Black
-                            )
-                        } else Modifier
-                    )
                     .clip(RoundedCornerShape(secondaryBubbleCorner))
                     .background(Color.Black)
                     .clickable(
@@ -924,6 +910,15 @@ private const val DRAG_MAX_OFFSET_DP = 100f
 private const val DRAG_EXIT_OFFSET_DP = 132f
 private const val COMPACT_INDICATOR_GAP_DP = 8f
 private const val HOLD_GESTURE_THRESHOLD_MS = 300L
+
+private fun initialExpandedHeight(mode: IslandMode?, noNotifications: Boolean): Dp = when {
+    noNotifications -> 135.dp
+    mode == IslandMode.Music -> 165.dp
+    mode == IslandMode.LiveActivity || mode == IslandMode.Navigation -> 180.dp
+    mode == IslandMode.DownloadUpload || mode == IslandMode.Hotspot -> 165.dp
+    mode == IslandMode.Notification -> 140.dp
+    else -> 125.dp
+}
 
 private fun triggerHapticVibration(context: android.content.Context) {
     runCatching {

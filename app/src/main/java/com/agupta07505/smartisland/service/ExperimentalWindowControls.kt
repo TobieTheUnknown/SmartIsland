@@ -65,8 +65,9 @@ class ExperimentalWindowControls(
     )
 
     private enum class Corner { TopLeft, TopRight, BottomLeft, BottomRight }
-    internal enum class MoveTarget { None, Island, Left, Right }
+    internal enum class MoveTarget { None, Island, Left, Right, Fullscreen }
     internal enum class BubbleReleaseAction { Windowed, Fullscreen, Drag }
+    internal enum class BubbleDropTarget { None, Island, Fullscreen }
 
     private val density = context.resources.displayMetrics.density
     private val resizeRequests = Channel<ResizeRequest>(Channel.CONFLATED)
@@ -269,6 +270,8 @@ class ExperimentalWindowControls(
                         rawTop = rawTop,
                         windowWidth = startBounds.width(),
                         screenWidth = screen.width(),
+                        windowHeight = startBounds.height(),
+                        screenHeight = screen.height(),
                         edgePushPx = EDGE_PUSH_DP.dp,
                         islandHalfWidthPx = ISLAND_TARGET_HALF_WIDTH_DP.dp
                     )
@@ -299,6 +302,7 @@ class ExperimentalWindowControls(
                             onLeft = false,
                             centerY = event.rawY.roundToInt()
                         )
+                        moved && moveTarget == MoveTarget.Fullscreen -> openActiveFullscreenAndParkSiblings()
                         !moved && now - lastTapUp <= DOUBLE_TAP_TIMEOUT_MS -> {
                             lastTapUp = 0L
                             minimizeControls()
@@ -373,19 +377,12 @@ class ExperimentalWindowControls(
     private fun backgroundActiveTask() {
         val taskId = activeTaskId ?: return
         val sibling = trackedWindows.values.firstOrNull { it.taskId != taskId }
-        val restorePackage = lastBackgroundPackage
         scope.launch {
-            val transition = if (sibling != null) {
-                launchPackage(sibling.packageName, AppLaunchMode.Freeform, sibling.bounds)
-            } else {
-                ShizukuManager.backgroundCurrentTask().also { result ->
-                    if (result.isSuccess && restorePackage != null) {
-                        launchPackage(restorePackage, AppLaunchMode.Fullscreen, null)
-                    }
+            ShizukuManager.minimizeTask(taskId)
+                .onFailure {
+                    android.util.Log.w(TAG, "Unable to minimize task $taskId", it)
+                    Toast.makeText(context, "Réduction native indisponible", Toast.LENGTH_SHORT).show()
                 }
-            }
-            transition
-                .onFailure { android.util.Log.w(TAG, "Unable to background task $taskId", it) }
                 .onSuccess {
                     trackedWindows.remove(taskId)
                     removeActiveViews()
@@ -406,16 +403,13 @@ class ExperimentalWindowControls(
         val restoreBounds = Rect(activeBounds ?: return)
         val nextWindow = trackedWindows.values.firstOrNull { it.taskId != taskId }
         scope.launch {
-            // Android 17 clamps freeform bounds back into the display, so an off-screen resize
-            // cannot hide one task.  Put the known sibling above it instead: the parked task
-            // remains alive below, while every sibling stays visible and interactive.
-            val transition = if (nextWindow != null) {
-                launchPackage(nextWindow.packageName, AppLaunchMode.Freeform, nextWindow.bounds)
-            } else {
-                ShizukuManager.backgroundCurrentTask()
-            }
-            transition
-                .onFailure { android.util.Log.w(TAG, "Unable to park task $taskId", it) }
+            // This is deliberately a task-level operation, not HOME. The latter backgrounds the
+            // whole display and was closing the user's visible fullscreen scene with it.
+            ShizukuManager.minimizeTask(taskId)
+                .onFailure {
+                    android.util.Log.w(TAG, "Unable to park task $taskId", it)
+                    Toast.makeText(context, "Impossible de réduire cette fenêtre", Toast.LENGTH_SHORT).show()
+                }
                 .onSuccess {
                     removeActiveViews()
                     createParkedBubble(taskId, packageName, restoreBounds, onLeft, centerY)
@@ -431,6 +425,45 @@ class ExperimentalWindowControls(
                     nextWindow?.let { sibling ->
                         activate(sibling.taskId, sibling.bounds, sibling.packageName, sibling.parkingSlot)
                     }
+                }
+        }
+    }
+
+    /** Dragging the move handle below the screen promotes the active app to fullscreen and
+     * turns every other tracked freeform task into a side bubble without killing it. */
+    private fun openActiveFullscreenAndParkSiblings() {
+        val activeId = activeTaskId ?: return
+        val activePackage = activePackageName ?: return
+        val siblings = trackedWindows.values.filter { it.taskId != activeId }.toList()
+        scope.launch {
+            promoteTaskFullscreen(activeId, activePackage)
+                .onFailure {
+                    android.util.Log.w(TAG, "Unable to promote task $activeId fullscreen", it)
+                    Toast.makeText(context, "Impossible d’ouvrir la fenêtre en plein écran", Toast.LENGTH_SHORT).show()
+                }
+                .onSuccess {
+                    removeActiveViews()
+                    val screenCenter = screenBounds().centerX()
+                    siblings.forEach { sibling ->
+                        val slot = sibling.parkingSlot ?: ParkingSlot(
+                            onLeft = sibling.bounds.centerX() < screenCenter,
+                            centerY = sibling.bounds.centerY()
+                        )
+                        createParkedBubble(
+                            sibling.taskId,
+                            sibling.packageName,
+                            sibling.bounds,
+                            slot.onLeft,
+                            slot.centerY
+                        )
+                    }
+                    trackedWindows.clear()
+                    activeTaskId = null
+                    activePackageName = null
+                    activeBounds = null
+                    activeParkingSlot = null
+                    controlsMinimized = false
+                    PerformanceDiagnostics.setWindowControlsVisible(false)
                 }
         }
     }
@@ -485,12 +518,19 @@ class ExperimentalWindowControls(
                 Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            val launch = launchPackage(parked.packageName, AppLaunchMode.Freeform, parked.restoreBounds)
-            if (launch.isFailure) {
-                parked.restoring = false
-                android.util.Log.w(TAG, "Unable to foreground restored task", launch.exceptionOrNull())
-                Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
-                return@launch
+            // Prefer reordering the exact task. Launching an activity by package may create a
+            // second root task on Android 17; the existing ActivityOptions path is retained only
+            // as a compatibility fallback for devices where shell Binder access is restricted.
+            val foreground = ShizukuManager.bringTaskToFront(parked.taskId)
+            if (foreground.isFailure) {
+                android.util.Log.w(TAG, "Direct task restore unavailable; using activity fallback", foreground.exceptionOrNull())
+                val launch = launchPackage(parked.packageName, AppLaunchMode.Freeform, parked.restoreBounds)
+                if (launch.isFailure) {
+                    parked.restoring = false
+                    android.util.Log.w(TAG, "Unable to foreground restored task", launch.exceptionOrNull())
+                    Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
             }
             parkedTasks.entries.removeAll { it.value === parked }
             removeView(parked.handle)
@@ -515,6 +555,22 @@ class ExperimentalWindowControls(
         }
     }
 
+    /**
+     * A start request returning successfully does not mean that WindowManager accepted its
+     * fullscreen mode. Do not park sibling windows until the promoted task has actually left
+     * freeform; otherwise a failed promotion looked like every window had disappeared.
+     */
+    private suspend fun promoteTaskFullscreen(taskId: Int, packageName: String): Result<Unit> {
+        return launchPackage(packageName, AppLaunchMode.Fullscreen, bounds = null)
+            .mapCatching {
+                delay(FULLSCREEN_PROMOTION_SETTLE_MS)
+                val task = ShizukuManager.findTaskInfo(packageName).getOrElse { error ->
+                    throw IllegalStateException("Fullscreen state could not be verified", error)
+                }
+                check(!task.isFreeform) { "Task $taskId stayed in freeform mode" }
+            }
+    }
+
     private suspend fun launchPackage(
         packageName: String,
         mode: AppLaunchMode,
@@ -522,6 +578,16 @@ class ExperimentalWindowControls(
     ): Result<String> {
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return Result.failure(IllegalStateException("No launcher activity for $packageName"))
+        val componentName = launchIntent.component?.flattenToShortString()
+        // Fullscreen is the one path where the shell launch has an explicit windowing-mode
+        // contract. Keep direct ActivityOptions for freeform/split fallback paths, because they
+        // preserve the in-app task more reliably on devices that restrict shell launches.
+        if (mode == AppLaunchMode.Fullscreen &&
+            componentName != null &&
+            ShizukuManager.hasPermission()
+        ) {
+            return ShizukuManager.launchAppWindow(componentName, mode, bounds = null)
+        }
         // Android 17 can leave a shell-launched freeform task behind the foreground task.
         // The AccessibilityService context is allowed to launch the activity directly, and this
         // is the same safe ActivityOptions path used by the Island app dock.
@@ -620,6 +686,7 @@ class ExperimentalWindowControls(
         var onLeft = initialOnLeft
         var centerY = initialCenterY
         var wasOverIsland = false
+        var wasOverFullscreen = false
         var downAtMs = 0L
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
@@ -639,20 +706,25 @@ class ExperimentalWindowControls(
                     moved = true
                     centerY = event.rawY.roundToInt()
                     updateView(view, floatingBubbleParams(event.rawX.roundToInt(), centerY))
-                    val overIsland = isBubbleOverIsland(
-                        event.rawX,
-                        event.rawY,
-                        screenBounds().width(),
-                        ISLAND_BUBBLE_DROP_BOTTOM_DP.dp,
-                        ISLAND_TARGET_HALF_WIDTH_DP.dp
+                    val target = resolveBubbleDropTarget(
+                        rawX = event.rawX,
+                        rawY = event.rawY,
+                        screenWidth = screenBounds().width(),
+                        screenHeight = screenBounds().height(),
+                        islandBottomPx = ISLAND_BUBBLE_DROP_BOTTOM_DP.dp,
+                        islandHalfWidthPx = ISLAND_TARGET_HALF_WIDTH_DP.dp,
+                        bottomTargetInsetPx = BUBBLE_FULLSCREEN_DROP_INSET_DP.dp
                     )
-                    if (overIsland && !wasOverIsland) {
+                    val overIsland = target == BubbleDropTarget.Island
+                    val overFullscreen = target == BubbleDropTarget.Fullscreen
+                    if ((overIsland && !wasOverIsland) || (overFullscreen && !wasOverFullscreen)) {
                         view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     }
                     wasOverIsland = overIsland
-                    view.alpha = if (overIsland) 0.62f else 1f
-                    view.scaleX = if (overIsland) 0.82f else 1f
-                    view.scaleY = if (overIsland) 0.82f else 1f
+                    wasOverFullscreen = overFullscreen
+                    view.alpha = if (target == BubbleDropTarget.None) 1f else 0.62f
+                    view.scaleX = if (target == BubbleDropTarget.None) 1f else 0.82f
+                    view.scaleY = if (target == BubbleDropTarget.None) 1f else 0.82f
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -660,6 +732,7 @@ class ExperimentalWindowControls(
                     view.scaleX = 1f
                     view.scaleY = 1f
                     wasOverIsland = false
+                    wasOverFullscreen = false
                     when (resolveBubbleReleaseAction(moved, SystemClock.uptimeMillis() - downAtMs)) {
                         BubbleReleaseAction.Fullscreen -> {
                             view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
@@ -669,20 +742,26 @@ class ExperimentalWindowControls(
                             view.performClick()
                             onTap()
                         }
-                        BubbleReleaseAction.Drag -> if (isBubbleOverIsland(
-                            event.rawX,
-                            event.rawY,
-                            screenBounds().width(),
-                            ISLAND_BUBBLE_DROP_BOTTOM_DP.dp,
-                            ISLAND_TARGET_HALF_WIDTH_DP.dp
-                        )
-                        ) {
-                            onDismissed()
-                        } else {
-                            onLeft = event.rawX < screenBounds().width() / 2f
-                            centerY = event.rawY.roundToInt()
-                            updateView(view, sideHandleParams(onLeft, centerY))
-                            onPositionSettled(onLeft, centerY)
+                        BubbleReleaseAction.Drag -> when (resolveBubbleDropTarget(
+                            rawX = event.rawX,
+                            rawY = event.rawY,
+                            screenWidth = screenBounds().width(),
+                            screenHeight = screenBounds().height(),
+                            islandBottomPx = ISLAND_BUBBLE_DROP_BOTTOM_DP.dp,
+                            islandHalfWidthPx = ISLAND_TARGET_HALF_WIDTH_DP.dp,
+                            bottomTargetInsetPx = BUBBLE_FULLSCREEN_DROP_INSET_DP.dp
+                        )) {
+                            BubbleDropTarget.Island -> onDismissed()
+                            BubbleDropTarget.Fullscreen -> {
+                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                onLongPress()
+                            }
+                            BubbleDropTarget.None -> {
+                                onLeft = event.rawX < screenBounds().width() / 2f
+                                centerY = event.rawY.roundToInt()
+                                updateView(view, sideHandleParams(onLeft, centerY))
+                                onPositionSettled(onLeft, centerY)
+                            }
                         }
                     }
                     true
@@ -692,6 +771,7 @@ class ExperimentalWindowControls(
                     view.scaleX = 1f
                     view.scaleY = 1f
                     wasOverIsland = false
+                    wasOverFullscreen = false
                     updateView(view, sideHandleParams(onLeft, centerY))
                     onPositionSettled(onLeft, centerY)
                     true
@@ -735,11 +815,13 @@ class ExperimentalWindowControls(
             MoveTarget.Island -> "PiP"
             MoveTarget.Left -> "◀"
             MoveTarget.Right -> "▶"
+            MoveTarget.Fullscreen -> "⛶"
         }
         val color = when (target) {
             MoveTarget.None -> Color.argb(104, 18, 18, 22)
             MoveTarget.Island -> Color.argb(190, 16, 185, 129)
             MoveTarget.Left, MoveTarget.Right -> Color.argb(190, 59, 130, 246)
+            MoveTarget.Fullscreen -> Color.argb(190, 168, 85, 247)
         }
         textView.background = controlBackground(
             HANDLE_HEIGHT_DP / 2f,
@@ -903,13 +985,17 @@ class ExperimentalWindowControls(
             rawTop: Int,
             windowWidth: Int,
             screenWidth: Int,
+            windowHeight: Int,
+            screenHeight: Int,
             edgePushPx: Int,
             islandHalfWidthPx: Int
         ): MoveTarget {
             val maxLeft = (screenWidth - windowWidth).coerceAtLeast(0)
+            val maxTop = (screenHeight - windowHeight).coerceAtLeast(0)
             return when {
                 rawTop <= -edgePushPx &&
                     abs(rawLeft + windowWidth / 2 - screenWidth / 2) <= islandHalfWidthPx -> MoveTarget.Island
+                rawTop >= maxTop + edgePushPx -> MoveTarget.Fullscreen
                 rawLeft <= -edgePushPx -> MoveTarget.Left
                 rawLeft >= maxLeft + edgePushPx -> MoveTarget.Right
                 else -> MoveTarget.None
@@ -924,6 +1010,21 @@ class ExperimentalWindowControls(
             islandHalfWidthPx: Int
         ): Boolean = rawY in 0f..islandBottomPx.toFloat() &&
             abs(rawX - screenWidth / 2f) <= islandHalfWidthPx
+
+        fun resolveBubbleDropTarget(
+            rawX: Float,
+            rawY: Float,
+            screenWidth: Int,
+            screenHeight: Int,
+            islandBottomPx: Int,
+            islandHalfWidthPx: Int,
+            bottomTargetInsetPx: Int
+        ): BubbleDropTarget = when {
+            rawY >= screenHeight - bottomTargetInsetPx -> BubbleDropTarget.Fullscreen
+            isBubbleOverIsland(rawX, rawY, screenWidth, islandBottomPx, islandHalfWidthPx) ->
+                BubbleDropTarget.Island
+            else -> BubbleDropTarget.None
+        }
 
         const val TAG = "WindowControls"
         const val WINDOWING_MODE_FREEFORM = 5
@@ -943,12 +1044,14 @@ class ExperimentalWindowControls(
         const val EDGE_PUSH_DP = 28
         const val ISLAND_TARGET_HALF_WIDTH_DP = 150
         const val ISLAND_BUBBLE_DROP_BOTTOM_DP = 110
+        const val BUBBLE_FULLSCREEN_DROP_INSET_DP = 44
         const val MIN_WIDTH_DP = 240
         const val MIN_HEIGHT_DP = 260
         const val DOUBLE_TAP_TIMEOUT_MS = 350L
         const val BUBBLE_LONG_PRESS_MS = 420L
         const val FOREGROUND_RECONCILE_DELAY_MS = 90L
         const val FOREGROUND_RECONCILE_THROTTLE_MS = 450L
+        const val FULLSCREEN_PROMOTION_SETTLE_MS = 180L
         const val OVERLAY_FRAME_MS = 32L
         const val RESIZE_COMMAND_INTERVAL_MS = 33L
     }
