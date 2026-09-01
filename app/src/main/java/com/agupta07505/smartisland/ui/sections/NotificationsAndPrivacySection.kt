@@ -415,8 +415,8 @@ fun NotificationsAndPrivacySection(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
 
                 ToggleRowItem(
-                    title = "Mirror Only (Hide from System Shade)",
-                    subtitle = "Show notification only in Smart Island and hide from default notification shade",
+                    title = "Hide native notification copies",
+                    subtitle = "When off, Android keeps its own notifications; dismissing a Smart Island card affects only Smart Island.",
                     icon = Icons.Rounded.VisibilityOff,
                     iconColor = Color(0xFFA855F7),
                     checked = settings.hideFromNotificationShade,

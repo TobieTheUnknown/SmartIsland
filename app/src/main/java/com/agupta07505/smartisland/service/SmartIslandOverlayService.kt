@@ -41,7 +41,6 @@ import com.agupta07505.smartisland.MainActivity
 import com.agupta07505.smartisland.R
 import com.agupta07505.smartisland.data.INotificationRepository
 import com.agupta07505.smartisland.data.AppLaunchMode
-import com.agupta07505.smartisland.data.SmartIslandCommand
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.SmartIslandSettingsRepository
 import com.agupta07505.smartisland.model.IslandNotification
@@ -904,55 +903,9 @@ class SmartIslandOverlayService : AccessibilityService() {
     private fun openCurrentNotificationInFloatingWindow() {
         val list = viewModel.notifications.value
         val index = viewModel.selectedIndex.value
-        if (list.isNotEmpty() && index in list.indices) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                Toast.makeText(this, "Floating window requires Android 7+.", Toast.LENGTH_SHORT).show()
-                viewModel.collapse()
-                return
-            }
-            val notification = list[index]
-            val options = ActivityOptions.makeBasic()
-            runCatchingLogged(TAG, "Failed to set launch bounds") {
-                val displayMetrics = resources.displayMetrics
-                val screenWidth = displayMetrics.widthPixels
-                val screenHeight = displayMetrics.heightPixels
-                val w = (screenWidth * 0.90f).toInt()
-                val h = (screenHeight * 0.65f).toInt()
-                val left = (screenWidth - w) / 2
-                val top = (screenHeight - h) / 2
-                options.setLaunchBounds(android.graphics.Rect(left, top, left + w, top + h))
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                runCatchingLogged(TAG, "Failed to set background activity start mode") {
-                    options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                }
-            }
-            val bundle = options.toBundle() ?: android.os.Bundle()
-            bundle.putInt("android.activity.windowingMode", WINDOWING_MODE_FREEFORM)
-
-            val fillInIntent = Intent().apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            }
-
-            if (notification.contentIntent != null) {
-                runCatchingLogged(TAG, "Failed to send content intent") {
-                    notification.contentIntent.send(this, 0, fillInIntent, null, null, null, bundle)
-                }
-            } else {
-                runCatchingLogged(TAG, "Failed to launch package activity") {
-                    val launchIntent = packageManager.getLaunchIntentForPackage(notification.packageName)
-                    if (launchIntent != null) {
-                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-                        startActivity(launchIntent, bundle)
-                    } else {
-                        Toast.makeText(this, "Opening ${notification.appName} in floating window (Demo)", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            notificationRepository.removeNotification(notification.key)
-            notificationRepository.sendCommand(SmartIslandCommand.CancelNotification(notification.key))
-        }
-        viewModel.collapse()
+        list.getOrNull(index)?.let { notification ->
+            openNotification(notification, AppLaunchMode.Freeform)
+        } ?: viewModel.collapse()
     }
 
     private fun Float.dpToPx(): Int = (this * resources.displayMetrics.density).toInt()
