@@ -158,7 +158,8 @@ class ExperimentalWindowControls(
         resyncJob?.cancel()
         resyncJob = scope.launch {
             delay(FOREGROUND_RECONCILE_DELAY_MS)
-            ShizukuManager.findTaskInfo(packageName).getOrNull()?.let { info ->
+            val currentTaskId = activeTaskId ?: return@launch
+            ShizukuManager.findTaskInfo(currentTaskId).getOrNull()?.let { info ->
                 if (!info.isFreeform) {
                     hideActiveControls()
                     return@let
@@ -518,19 +519,15 @@ class ExperimentalWindowControls(
                 Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            // Prefer reordering the exact task. Launching an activity by package may create a
-            // second root task on Android 17; the existing ActivityOptions path is retained only
-            // as a compatibility fallback for devices where shell Binder access is restricted.
+            // Reorder the exact task only. Launching an activity by package is not an equivalent
+            // fallback: on Android 17 it can create/reuse another root, leaving this bubble
+            // bound to a hidden task and its controls detached from the visible content.
             val foreground = ShizukuManager.bringTaskToFront(parked.taskId)
             if (foreground.isFailure) {
-                android.util.Log.w(TAG, "Direct task restore unavailable; using activity fallback", foreground.exceptionOrNull())
-                val launch = launchPackage(parked.packageName, AppLaunchMode.Freeform, parked.restoreBounds)
-                if (launch.isFailure) {
-                    parked.restoring = false
-                    android.util.Log.w(TAG, "Unable to foreground restored task", launch.exceptionOrNull())
-                    Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
+                parked.restoring = false
+                android.util.Log.w(TAG, "Unable to foreground exact parked task", foreground.exceptionOrNull())
+                Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
+                return@launch
             }
             parkedTasks.entries.removeAll { it.value === parked }
             removeView(parked.handle)
@@ -564,7 +561,7 @@ class ExperimentalWindowControls(
         return launchPackage(packageName, AppLaunchMode.Fullscreen, bounds = null)
             .mapCatching {
                 delay(FULLSCREEN_PROMOTION_SETTLE_MS)
-                val task = ShizukuManager.findTaskInfo(packageName).getOrElse { error ->
+                val task = ShizukuManager.findTaskInfo(taskId).getOrElse { error ->
                     throw IllegalStateException("Fullscreen state could not be verified", error)
                 }
                 check(!task.isFreeform) { "Task $taskId stayed in freeform mode" }
@@ -657,11 +654,15 @@ class ExperimentalWindowControls(
 
     private fun resyncAfterGesture() {
         val packageName = activePackageName ?: return
-        activeTaskId ?: return
+        val taskId = activeTaskId ?: return
         resyncJob?.cancel()
         resyncJob = scope.launch {
             delay(220)
-            ShizukuManager.findTaskInfo(packageName).getOrNull()?.let { info ->
+            ShizukuManager.findTaskInfo(taskId).getOrNull()?.let { info ->
+                if (!info.isFreeform) {
+                    hideActiveControls()
+                    return@let
+                }
                 if (info.bounds != null) {
                     reconcileTaskIdentity(packageName, info.taskId, info.bounds)
                     activeBounds = Rect(info.bounds)

@@ -88,6 +88,7 @@ fun IslandExpandedContent(
     onPageSelected: (Int) -> Unit,
     onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
     onNotificationActionCompleted: (String, String?) -> Unit,
+    onNotificationBanned: (String) -> Unit,
     onNotificationPinned: (String) -> Unit,
     onNotificationSnoozed: (String, Long) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
@@ -318,6 +319,7 @@ fun IslandExpandedContent(
                                 onActionCompleted = { feedback ->
                                     onNotificationActionCompleted(notification.key, feedback)
                                 },
+                                onBanned = { onNotificationBanned(notification.packageName) },
                                 onPinned = { onNotificationPinned(notification.key) },
                                 onSnoozed = { durationMillis -> onNotificationSnoozed(notification.key, durationMillis) },
                                 showActions = settings.showNotificationActions,

@@ -282,6 +282,29 @@ class IslandViewModel(
         }
     }
 
+    /**
+     * Makes an app ineligible for the Island without cancelling its Android notifications.
+     * The command is dispatched first so the listener updates its in-memory filter before the
+     * next notification callback; DataStore then makes the decision durable across restarts.
+     */
+    fun banNotificationPackage(packageName: String) {
+        if (packageName.isBlank()) return
+        val removed = visibleNotifications.value.any { it.packageName == packageName }
+        notificationRepo.removeNotificationsForPackage(packageName)
+        notificationRepo.sendCommand(SmartIslandCommand.BanNotificationPackage(packageName))
+        viewModelScope.launch {
+            settingsRepo.setDisabledNotificationPackages(
+                settings.value.disabledNotificationPackages + packageName
+            )
+        }
+        if (removed && visibleNotifications.value.isEmpty()) {
+            collapse()
+        } else if (removed) {
+            showActionFeedback("Ignoré")
+            resetAutoCollapseTimer()
+        }
+    }
+
     private fun showActionFeedback(message: String) {
         actionFeedbackJob?.cancel()
         actionFeedback.value = message

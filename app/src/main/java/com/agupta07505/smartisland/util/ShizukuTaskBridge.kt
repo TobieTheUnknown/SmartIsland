@@ -32,7 +32,8 @@ internal object ShizukuTaskBridge {
         val packageName: String?,
         val bounds: Rect?,
         val isFreeform: Boolean,
-        val isVisible: Boolean
+        val isVisible: Boolean,
+        val token: Any?
     )
 
     suspend fun listTasks(): Result<List<Snapshot>> = withContext(Dispatchers.IO) {
@@ -63,14 +64,7 @@ internal object ShizukuTaskBridge {
             return@withContext Result.failure(IllegalStateException("Shizuku is unavailable"))
         }
         runCatching {
-            val manager = activityTaskManager()
-            val moveToBack = hiddenMethods(manager.javaClass)
-                .firstOrNull { method ->
-                    method.name == "moveTaskToBack" &&
-                        method.parameterTypes.firstOrNull() == Int::class.javaPrimitiveType
-                }
-                ?: error("ActivityTaskManager#moveTaskToBack is unavailable")
-            moveToBack.invoke(manager, *taskCommandArguments(moveToBack.parameterTypes, taskId))
+            reorderTask(taskId, onTop = false)
             Unit
         }
     }
@@ -93,15 +87,7 @@ internal object ShizukuTaskBridge {
             return@withContext Result.failure(IllegalStateException("Shizuku is unavailable"))
         }
         runCatching {
-            val manager = activityTaskManager()
-            val moveToFront = hiddenMethods(manager.javaClass)
-                .firstOrNull { method ->
-                    method.name == "moveTaskToFront" &&
-                        method.parameterTypes.any { it == Int::class.javaPrimitiveType } &&
-                        method.parameterTypes.any { it == String::class.java }
-                }
-                ?: error("ActivityTaskManager#moveTaskToFront is unavailable")
-            moveToFront.invoke(manager, *moveToFrontArguments(moveToFront.parameterTypes, taskId))
+            reorderTask(taskId, onTop = true)
             delay(MINIMIZE_SETTLE_MS)
             val target = listTasks().getOrElse { error ->
                 throw IllegalStateException("Task foreground state could not be verified", error)
@@ -121,6 +107,61 @@ internal object ShizukuTaskBridge {
             ?: error("ActivityTaskManager binder unavailable")
     }
 
+    /**
+     * Android's desktop shell minimizes/restores tasks through WindowContainerTransaction
+     * reordering. `moveTaskToBack` disappeared from modern IActivityTaskManager, which made the
+     * old reflective call fail on Android 17 before it could hide a freeform window.
+     */
+    private suspend fun reorderTask(taskId: Int, onTop: Boolean) {
+        val task = listTasks().getOrElse { error ->
+            throw IllegalStateException("Task state could not be resolved", error)
+        }.firstOrNull { it.taskId == taskId }
+            ?: error("Task $taskId is no longer running")
+        val token = task.token ?: error("Task $taskId has no WindowManager token")
+        val manager = activityTaskManager()
+        val rawOrganizer = hiddenMethods(manager.javaClass)
+            .firstOrNull { it.name == "getWindowOrganizerController" && it.parameterTypes.isEmpty() }
+            ?.invoke(manager)
+            ?: error("WindowOrganizerController is unavailable")
+        val organizer = wrapRemoteInterface(
+            rawOrganizer,
+            "android.window.IWindowOrganizerController\$Stub"
+        )
+        val transaction = Class.forName("android.window.WindowContainerTransaction")
+            .getDeclaredConstructor()
+            .apply { isAccessible = true }
+            .newInstance()
+        val reorder = hiddenMethods(transaction.javaClass)
+            .firstOrNull { method ->
+                method.name == "reorder" && method.parameterTypes.size in 2..3 &&
+                    method.parameterTypes.drop(1).all { it == Boolean::class.javaPrimitiveType }
+            } ?: error("WindowContainerTransaction#reorder is unavailable")
+        val reorderArgs = if (reorder.parameterTypes.size == 3) {
+            arrayOf(token, onTop, true)
+        } else {
+            arrayOf(token, onTop)
+        }
+        reorder.invoke(transaction, *reorderArgs)
+        val apply = hiddenMethods(organizer.javaClass)
+            .firstOrNull { method ->
+                method.name == "applyTransaction" && method.parameterTypes.size == 1
+            } ?: error("WindowOrganizerController#applyTransaction is unavailable")
+        apply.invoke(organizer, transaction)
+    }
+
+    private fun wrapRemoteInterface(rawInterface: Any, stubClassName: String): Any {
+        val binder = hiddenMethods(rawInterface.javaClass)
+            .firstOrNull { it.name == "asBinder" && it.parameterTypes.isEmpty() }
+            ?.invoke(rawInterface)
+            ?: error("System interface binder unavailable")
+        val stub = Class.forName(stubClassName)
+        val asInterface = hiddenMethods(stub)
+            .firstOrNull { it.name == "asInterface" && it.parameterTypes.size == 1 }
+            ?: error("$stubClassName#asInterface unavailable")
+        return asInterface.invoke(null, ShizukuBinderWrapper(binder as android.os.IBinder))
+            ?: error("Wrapped system interface unavailable")
+    }
+
     private fun getTasksArguments(parameterTypes: Array<Class<*>>): Array<Any?> {
         var integerIndex = 0
         return parameterTypes.map { type ->
@@ -131,35 +172,6 @@ internal object ShizukuTaskBridge {
                     // for window controls, while -1 asks for every display when present.
                     if (integerIndex == 1) 64 else Display.INVALID_DISPLAY
                 }
-                type == Boolean::class.javaPrimitiveType -> false
-                else -> null
-            }
-        }.toTypedArray()
-    }
-
-    private fun taskCommandArguments(parameterTypes: Array<Class<*>>, taskId: Int): Array<Any?> {
-        var integerIndex = 0
-        return parameterTypes.map { type ->
-            when {
-                type == Int::class.javaPrimitiveType -> {
-                    integerIndex += 1
-                    if (integerIndex == 1) taskId else 0
-                }
-                type == Boolean::class.javaPrimitiveType -> false
-                else -> null
-            }
-        }.toTypedArray()
-    }
-
-    private fun moveToFrontArguments(parameterTypes: Array<Class<*>>, taskId: Int): Array<Any?> {
-        var integerIndex = 0
-        return parameterTypes.map { type ->
-            when {
-                type == Int::class.javaPrimitiveType -> {
-                    integerIndex += 1
-                    if (integerIndex == 1) taskId else 0
-                }
-                type == String::class.java -> "com.android.shell"
                 type == Boolean::class.javaPrimitiveType -> false
                 else -> null
             }
@@ -185,7 +197,8 @@ internal object ShizukuTaskBridge {
             packageName = component?.packageName,
             bounds = readBounds(value),
             isFreeform = readWindowingMode(value) == WINDOWING_MODE_FREEFORM,
-            isVisible = runCatching { task.isVisible }.getOrDefault(false)
+            isVisible = runCatching { task.isVisible }.getOrDefault(false),
+            token = readField(value, "token")
         )
     }
 

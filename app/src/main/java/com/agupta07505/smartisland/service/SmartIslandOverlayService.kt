@@ -851,14 +851,15 @@ class SmartIslandOverlayService : AccessibilityService() {
                 }
                 if (taskInfo != null) break
             }
-            if (taskInfo != null) {
+            if (taskInfo?.isFreeform == true) {
                 windowControls?.show(taskInfo.taskId, taskInfo.bounds ?: bounds, packageName)
             } else {
-                Toast.makeText(
-                    this@SmartIslandOverlayService,
-                    "Experimental handles: freeform task not found",
-                    Toast.LENGTH_SHORT
-                ).show()
+                // A launch may be accepted but downgraded by Android/OEM policy to fullscreen.
+                // Do not place resize overlays over that unrelated/fullscreen task.
+                android.util.Log.d(
+                    TAG,
+                    "No confirmed freeform task for $packageName; controls remain hidden"
+                )
             }
         }
     }

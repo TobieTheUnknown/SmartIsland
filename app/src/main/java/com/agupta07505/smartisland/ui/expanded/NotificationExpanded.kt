@@ -76,8 +76,6 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import com.agupta07505.smartisland.data.SmartIslandSettings
 import com.agupta07505.smartisland.data.AppLaunchMode
-import com.agupta07505.smartisland.data.SmartIslandCommand
-import com.agupta07505.smartisland.di.SmartIslandRepositories
 import com.agupta07505.smartisland.model.IslandNotification
 import com.agupta07505.smartisland.ui.bounceClick
 import com.agupta07505.smartisland.util.formatNotificationTime
@@ -90,6 +88,7 @@ fun NotificationExpanded(
     onOpenNotification: (AppLaunchMode) -> Unit,
     onCollapse: () -> Unit,
     onActionCompleted: (String) -> Unit,
+    onBanned: () -> Unit = {},
     onPinned: () -> Unit = {},
     onSnoozed: (Long) -> Unit = {},
     showActions: Boolean = true,
@@ -264,18 +263,7 @@ fun NotificationExpanded(
                         .clip(CircleShape)
                             .background(Color(0xFF222222))
                             .bounceClick {
-                            scope.launch {
-                                // Persist first: a SharedFlow command can be missed while the
-                                // notification listener is reconnecting after a system restart.
-                                SmartIslandRepositories.settingsRepository(context)
-                                    .setDisabledNotificationPackages(
-                                        settings.disabledNotificationPackages + notification.packageName
-                                    )
-                                SmartIslandRepositories.notificationRepository(context).sendCommand(
-                                    SmartIslandCommand.BanNotificationPackage(notification.packageName)
-                                )
-                            }
-                            onActionCompleted("Ignoré")
+                            onBanned()
                         },
                     contentAlignment = Alignment.Center
                 ) {

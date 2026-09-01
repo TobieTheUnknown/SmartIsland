@@ -66,15 +66,8 @@ class SmartIslandNotificationRepository : INotificationRepository {
     }
 
     override fun removeNotificationsForPackage(packageName: String) {
-        val matching = _notifications.value.filter { it.packageName == packageName }
-        if (matching.isEmpty()) return
         _notifications.update { list ->
             list.filterNot { it.packageName == packageName }
-        }
-        // Media controls must disappear from the Island too, but cancelling their source
-        // notification can stop an active session, so only cancel ordinary notifications.
-        for (notif in matching.filter { it.mode != IslandMode.Music }) {
-            _commands.tryEmit(SmartIslandCommand.CancelNotification(notif.key))
         }
     }
 

@@ -803,7 +803,9 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
     }
 
     private fun forceCancelNotification(key: String) {
-        // This is an explicit user action, so the island copy must disappear as well.
+        // Island and Android's notification shade are independent when shade suppression is
+        // disabled. Keep the current native notification intact in that mode: the user may
+        // manage it later from Android, while this exact Island snapshot stays dismissed.
         val activeSbn = runCatchingLogged(TAG, "Lookup notification before explicit cancel failed") {
             activeNotifications.find { it.key == key }
         }
@@ -824,6 +826,11 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                 return
             }
             markPersistentlyDismissed(activeSbn)
+        }
+        if (!currentSettings.hideFromNotificationShade) {
+            clearSuppressed(key)
+            notificationRepository.removeNotification(key)
+            return
         }
         clearSuppressed(key)
         runCatchingLogged(TAG, "forceCancel failed") { cancelNotification(key) }

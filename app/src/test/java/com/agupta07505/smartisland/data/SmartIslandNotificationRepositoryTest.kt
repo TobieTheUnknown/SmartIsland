@@ -186,6 +186,32 @@ class SmartIslandNotificationRepositoryTest {
     }
 
     @Test
+    fun removingPackageCardsDoesNotCancelAndroidNotifications() = runTest {
+        val repository = SmartIslandNotificationRepository()
+        val commands = mutableListOf<SmartIslandCommand>()
+        val collector = launch { repository.commands.collect { commands += it } }
+        advanceUntilIdle()
+
+        repository.postNotification(
+            IslandNotification(
+                key = "key1",
+                packageName = "com.app.a",
+                appName = "App A",
+                title = "Title",
+                text = "Text",
+                mode = IslandMode.Notification,
+                timeMillis = System.currentTimeMillis()
+            )
+        )
+        repository.removeNotificationsForPackage("com.app.a")
+        advanceUntilIdle()
+
+        assertTrue(repository.notifications.value.isEmpty())
+        assertTrue(commands.isEmpty())
+        collector.cancel()
+    }
+
+    @Test
     fun testResetTimer() = runTest {
         val repository = SmartIslandNotificationRepository()
         var triggered = false

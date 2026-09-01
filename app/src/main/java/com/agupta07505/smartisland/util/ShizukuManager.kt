@@ -240,6 +240,20 @@ object ShizukuManager {
         findTaskInfo(packageName).map { it.taskId }
 
     /**
+     * Resolves a task by its stable WindowManager identity. Unlike a package lookup, this stays
+     * unambiguous when the user has two windows from the same app. There is intentionally no
+     * package/dumpsys fallback: that would be a different task, not a compatibility path.
+     */
+    suspend fun findTaskInfo(taskId: Int): Result<RunningTaskInfo> = withContext(Dispatchers.IO) {
+        if (taskId < 0) return@withContext Result.failure(IllegalArgumentException("Invalid task id"))
+        ShizukuTaskBridge.listTasks().mapCatching { tasks ->
+            tasks.firstOrNull { it.taskId == taskId }
+                ?.let { task -> RunningTaskInfo(task.taskId, task.bounds, task.isFreeform) }
+                ?: throw IllegalStateException("No running task found for id $taskId")
+        }
+    }
+
+    /**
      * Parses current and older `dumpsys activity activities` formats. Android 17 prefixes
      * the package stored in `A=` with its UID (for example `A=10493:com.example.app`).
      * Prefer a freeform task because the same package can simultaneously own fullscreen
