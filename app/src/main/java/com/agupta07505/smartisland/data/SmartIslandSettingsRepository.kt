@@ -60,7 +60,6 @@ class SmartIslandSettingsRepository(private val context: Context) {
         val ShortcutPackages = stringSetPreferencesKey("shortcut_packages")
         val ShowRecentApps = booleanPreferencesKey("show_recent_apps")
         val PreferWindowedShortcutLaunch = booleanPreferencesKey("prefer_windowed_shortcut_launch")
-        val LongPressShortcutOpensSplitScreen = booleanPreferencesKey("long_press_shortcut_opens_split_screen")
         val CollapseIslandAfterAppLaunch = booleanPreferencesKey("collapse_island_after_app_launch")
         val AutoCollapseDelaySeconds = intPreferencesKey("auto_collapse_delay_seconds")
         val ShowNotificationPagePills = booleanPreferencesKey("show_notification_page_pills")
@@ -211,8 +210,6 @@ class SmartIslandSettingsRepository(private val context: Context) {
                 showRecentApps = prefs[Keys.ShowRecentApps] ?: defaults.showRecentApps,
                 preferWindowedShortcutLaunch = prefs[Keys.PreferWindowedShortcutLaunch]
                     ?: defaults.preferWindowedShortcutLaunch,
-                longPressShortcutOpensSplitScreen = prefs[Keys.LongPressShortcutOpensSplitScreen]
-                    ?: defaults.longPressShortcutOpensSplitScreen,
                 collapseIslandAfterAppLaunch = prefs[Keys.CollapseIslandAfterAppLaunch]
                     ?: defaults.collapseIslandAfterAppLaunch,
                 autoCollapseDelaySeconds = prefs[Keys.AutoCollapseDelaySeconds]
@@ -416,9 +413,6 @@ class SmartIslandSettingsRepository(private val context: Context) {
     }
     suspend fun setPreferWindowedShortcutLaunch(value: Boolean) = editSafely {
         it[Keys.PreferWindowedShortcutLaunch] = value
-    }
-    suspend fun setLongPressShortcutOpensSplitScreen(value: Boolean) = editSafely {
-        it[Keys.LongPressShortcutOpensSplitScreen] = value
     }
     suspend fun setCollapseIslandAfterAppLaunch(value: Boolean) = editSafely {
         it[Keys.CollapseIslandAfterAppLaunch] = value

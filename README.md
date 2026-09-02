@@ -47,7 +47,7 @@ This repository is a GPLv3 fork of [agupta07505/SmartIsland](https://github.com/
 
 | Area | Fork additions |
 | --- | --- |
-| **Windowed apps** | App shortcuts and notifications can launch full screen, freeform, or split screen. Freeform windows receive compact move and corner-resize handles through Shizuku. |
+| **Windowed apps** | App shortcuts and notifications can launch full screen or freeform. Freeform windows receive compact move and corner-resize handles through Shizuku. |
 | **Window bubbles** | Drag a window to either side to park it as an app-icon bubble; tap recalls it in freeform, long-press opens it full screen. |
 | **Window lifecycle** | Exact task-ID reconciliation avoids package-based duplicate task restores on Android 17. Home can preserve known freeform work as bubbles, and controls follow the visible foreground window. |
 | **Notification choices** | All compatible apps are enabled by default. Exclude an app from the per-app list or directly from its notification; native Android notification handling remains independent. A ban can be undone briefly, and exclusions can be reset with confirmation. |
@@ -163,9 +163,8 @@ Smart Island features a comprehensive gesture engine to manage notifications, mu
 |---|---|---|---|
 | **1** | **Tap collapsed pill** | **Expand & Collapse** | Tap the Island to open its current page; tap outside the live overlay to collapse it. Long-pressing the collapsed notch opens Notification History. |
 | **2** | **Tap an app/notification** | **Full Screen** | A normal tap opens the selected source application full screen. |
-| **3** | **Long press an app/notification** | **Split Screen** | Hold the selected card or app icon without dragging to request Android split screen. |
-| **4** | **Swipe Down** | **Floating Window** | In the expanded Island, drag the selected app or notification downward to launch it freeform. *(Requires Shizuku or OEM freeform support.)* |
-| **5** | **Swipe Left / Right** | **Switch Item** | Horizontal gesture locking navigates notifications and tabs while reducing accidental vertical dismissals and media seeks. |
+| **3** | **Swipe Down** | **Floating Window** | In the expanded Island, drag the selected app or notification downward to launch it freeform. *(Requires Shizuku or OEM freeform support.)* |
+| **4** | **Swipe Left / Right** | **Switch Item** | Horizontal gesture locking navigates notifications and tabs while reducing accidental vertical dismissals and media seeks. |
 
 ---
 

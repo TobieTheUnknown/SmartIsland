@@ -32,7 +32,6 @@ data class SmartIslandSettings(
     val shortcutPackages: Set<String> = emptySet(),
     val showRecentApps: Boolean = false,
     val preferWindowedShortcutLaunch: Boolean = true,
-    val longPressShortcutOpensSplitScreen: Boolean = true,
     val collapseIslandAfterAppLaunch: Boolean = true,
     val autoCollapseDelaySeconds: Int = 5,
     val showNotificationPagePills: Boolean = true,

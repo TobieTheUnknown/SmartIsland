@@ -763,9 +763,6 @@ private fun EmptyExpanded(
                                 onClick = {
                                     onLaunchApp(app.packageName, AppLaunchMode.Fullscreen)
                                 },
-                                onLongClick = {
-                                    onLaunchApp(app.packageName, AppLaunchMode.SplitScreen)
-                                },
                                 onSwipeDown = { onLaunchApp(app.packageName, AppLaunchMode.Freeform) },
                                 onSwipeUp = onCollapse
                             )
@@ -782,7 +779,6 @@ private fun EmptyExpanded(
 private fun ShortcutApp(
     app: LaunchableApp,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
     onSwipeDown: () -> Unit,
     onSwipeUp: () -> Unit
 ) {
@@ -853,7 +849,7 @@ private fun ShortcutApp(
                     }
                 )
             }
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         val gestureProgress = (kotlin.math.abs(animatedDragY) / with(LocalDensity.current) { 48.dp.toPx() })

@@ -622,7 +622,7 @@ class ExperimentalWindowControls(
             ?: return Result.failure(IllegalStateException("No launcher activity for $packageName"))
         val componentName = launchIntent.component?.flattenToShortString()
         // Fullscreen is the one path where the shell launch has an explicit windowing-mode
-        // contract. Keep direct ActivityOptions for freeform/split fallback paths, because they
+        // contract. Keep direct ActivityOptions for freeform fallback paths, because they
         // preserve the in-app task more reliably on devices that restrict shell launches.
         if (mode == AppLaunchMode.Fullscreen &&
             componentName != null &&
@@ -645,7 +645,7 @@ class ExperimentalWindowControls(
                 val bundle = options.toBundle() ?: android.os.Bundle()
                 bundle.putInt(
                     "android.activity.windowingMode",
-                    if (mode == AppLaunchMode.SplitScreen) WINDOWING_MODE_SPLIT_SCREEN_PRIMARY else WINDOWING_MODE_FREEFORM
+                    WINDOWING_MODE_FREEFORM
                 )
                 context.startActivity(launchIntent, bundle)
             }
@@ -1194,7 +1194,6 @@ class ExperimentalWindowControls(
 
         const val TAG = "WindowControls"
         const val WINDOWING_MODE_FREEFORM = 5
-        const val WINDOWING_MODE_SPLIT_SCREEN_PRIMARY = 3
         const val HANDLE_WIDTH_DP = 70
         const val HANDLE_HEIGHT_DP = 18
         const val HANDLE_VISUAL_INSET_X_DP = 6

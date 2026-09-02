@@ -9,6 +9,5 @@ package com.agupta07505.smartisland.data
 /** The requested windowing mode. Android or the device ROM may decline it. */
 enum class AppLaunchMode {
     Fullscreen,
-    Freeform,
-    SplitScreen
+    Freeform
 }

@@ -83,7 +83,7 @@ The format is inspired by Keep a Changelog, and this project uses the GNU Genera
 
 ### Added
 
-- Unified app and notification gestures: tap opens full screen, swipe down opens freeform, long press opens split screen, and swipe up dismisses only the selected notification or collapses the app launcher.
+- Unified app and notification gestures: tap opens full screen, swipe down opens freeform, and swipe up dismisses only the selected notification or collapses the app launcher.
 - Experimental Shizuku freeform controls with a discreet move handle, four resize corners, task-aware focus transfer, edge parking, draggable app-icon bubbles, and bubble restoration after Home.
 - Reorderable Home, Media, and Widgets tabs. The Media tab can be disabled independently, which also stops media notifications from entering Smart Island.
 - Native Android widget pages with multiple resizable widgets per page, app-grouped picker previews, vertical scrolling, and on-demand `AppWidgetHost` lifecycle.

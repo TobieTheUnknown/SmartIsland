@@ -124,8 +124,7 @@ fun NotificationExpanded(
             .fillMaxWidth()
             .wrapContentHeight()
             .combinedClickable(
-                onClick = { onOpenNotification(AppLaunchMode.Fullscreen) },
-                onLongClick = { onOpenNotification(AppLaunchMode.SplitScreen) }
+                onClick = { onOpenNotification(AppLaunchMode.Fullscreen) }
             )
             .padding(start = 18.dp, top = 20.dp, end = 18.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)

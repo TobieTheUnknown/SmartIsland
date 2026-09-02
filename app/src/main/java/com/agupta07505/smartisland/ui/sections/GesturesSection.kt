@@ -31,10 +31,9 @@ fun GesturesSection() {
     var showTutorial by remember { mutableStateOf(false) }
     val tabs = listOf(
         "1. Tap",
-        "2. Hold",
-        "3. Swipe Up",
-        "4. Swipe Down",
-        "5. Swipe Left/Right"
+        "2. Swipe Up",
+        "3. Swipe Down",
+        "4. Swipe Left/Right"
     )
 
     Column(
@@ -101,8 +100,8 @@ fun GesturesSection() {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GestureSummaryBadge(icon = Icons.Rounded.TouchApp, label = "Tap", sub = "Full screen", color = Color(0xFF38BDF8), modifier = Modifier.weight(1f))
-                        GestureSummaryBadge(icon = Icons.Rounded.TouchApp, label = "Hold", sub = "Split screen", color = Color(0xFF6366F1), modifier = Modifier.weight(1f))
                         GestureSummaryBadge(icon = Icons.Rounded.ArrowDownward, label = "Swipe ↓", sub = "Window", color = Color(0xFF10B981), modifier = Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GestureSummaryBadge(icon = Icons.Rounded.ArrowUpward, label = "Swipe ↑", sub = "Read / dismiss", color = Color(0xFF38BDF8), modifier = Modifier.weight(1f))
@@ -154,22 +153,7 @@ fun GesturesSection() {
                 proTip = "When 'Hide when idle' is enabled, tapping the camera cutout region still awakens the pill and opens your favorite app shortcuts."
             )
             1 -> GestureDetailCard(
-                gestureNumber = "Gesture 2 of 5",
-                gestureName = "Long Press",
-                actionBadge = "Open in Split Screen",
-                badgeColor = Color(0xFF6366F1),
-                icon = Icons.Rounded.TouchApp,
-                overview = "Use the same long-press gesture on a notification or dock app to request split screen.",
-                steps = listOf(
-                    "Touch Position: press the notification body or the desired app icon.",
-                    "Hold Duration: keep holding until the haptic confirmation.",
-                    "Release without swiping.",
-                    "Result: Android opens the selected app beside the current app when split screen is supported."
-                ),
-                proTip = "Split-screen availability depends on the selected app and your device ROM."
-            )
-            2 -> GestureDetailCard(
-                gestureNumber = "Gesture 3 of 5",
+                gestureNumber = "Gesture 2 of 4",
                 gestureName = "Quick Swipe Up",
                 actionBadge = "Dismiss Notification / Collapse Apps",
                 badgeColor = Color(0xFFEF4444),
@@ -183,8 +167,8 @@ fun GesturesSection() {
                 ),
                 proTip = "If you release your finger before reaching the swipe threshold, spring physics smoothly restores the card back to center."
             )
-            3 -> GestureDetailCard(
-                gestureNumber = "Gesture 4 of 5",
+            2 -> GestureDetailCard(
+                gestureNumber = "Gesture 3 of 4",
                 gestureName = "Swipe Down",
                 actionBadge = "Open in Floating Window",
                 badgeColor = Color(0xFF10B981),
@@ -198,8 +182,8 @@ fun GesturesSection() {
                 ),
                 proTip = "Freeform floating window mode works best when Shizuku service is running or on Android ROMs with native freeform multi-window enabled."
             )
-            4 -> GestureDetailCard(
-                gestureNumber = "Gesture 5 of 5",
+            3 -> GestureDetailCard(
+                gestureNumber = "Gesture 4 of 4",
                 gestureName = "Swipe Left / Right",
                 actionBadge = "Axis Locked",
                 badgeColor = Color(0xFFA855F7),
@@ -226,7 +210,7 @@ private fun NotificationTutorialDialog(onDismiss: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     val pages = listOf(
         Triple("Welcome to Smart Island", "The pill gathers apps, notifications and media. Tap it to expand; tap outside it to close.", Icons.Rounded.Notifications),
-        Triple("One card, four gestures", "Tap: full screen. Hold: split screen. Swipe down: window. Swipe up: Mark Read or dismiss exactly this notification, depending on Settings.", Icons.Rounded.TouchApp),
+        Triple("One card, three gestures", "Tap: full screen. Swipe down: window. Swipe up: Mark Read or dismiss exactly this notification, depending on Settings.", Icons.Rounded.TouchApp),
         Triple("Media stays predictable", "Drag the timeline horizontally to seek. Vertical card gestures are locked away from the timeline, so they do not move playback.", Icons.Rounded.MusicNote),
         Triple("Make it yours", "Apps & Notifications controls which apps are excluded. App Shortcuts configures the dock. Widgets configures pages. Gesture Guide is always available here.", Icons.Rounded.Settings)
     )

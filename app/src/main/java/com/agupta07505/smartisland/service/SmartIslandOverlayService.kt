@@ -736,34 +736,9 @@ class SmartIslandOverlayService : AccessibilityService() {
 
     private fun openNotification(
         notification: IslandNotification,
-        mode: AppLaunchMode = AppLaunchMode.Fullscreen,
-        preferShizukuSplit: Boolean = true
+        mode: AppLaunchMode = AppLaunchMode.Fullscreen
     ) {
         if (mode != AppLaunchMode.Freeform) windowControls?.hideActiveControls()
-        // PendingIntent launch options are frequently downgraded to fullscreen on Android 17.
-        // For an explicit split-screen request, use Shizuku's ActivityTaskManager shell path
-        // first, exactly like the app dock does; retain the PendingIntent route as fallback.
-        val splitComponent = packageManager.getLaunchIntentForPackage(notification.packageName)
-            ?.component
-            ?.flattenToString()
-        if (mode == AppLaunchMode.SplitScreen &&
-            preferShizukuSplit &&
-            splitComponent != null &&
-            ShizukuManager.hasPermission()
-        ) {
-            serviceScope.launch {
-                val result = ShizukuManager.launchAppWindow(splitComponent, AppLaunchMode.SplitScreen)
-                if (result.isFailure) {
-                    openNotification(notification, mode, preferShizukuSplit = false)
-                    return@launch
-                }
-                if (notification.mode != com.agupta07505.smartisland.model.IslandMode.Music) {
-                    notificationRepository.removeNotification(notification.key)
-                }
-                viewModel.collapse()
-            }
-            return
-        }
         val windowOptions = if (mode == AppLaunchMode.Fullscreen || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             null
         } else {
@@ -782,13 +757,13 @@ class SmartIslandOverlayService : AccessibilityService() {
             }.toBundle().apply {
                 putInt(
                     "android.activity.windowingMode",
-                    if (mode == AppLaunchMode.SplitScreen) WINDOWING_MODE_SPLIT_SCREEN_PRIMARY else WINDOWING_MODE_FREEFORM
+                    WINDOWING_MODE_FREEFORM
                 )
             }
         }
         if (notification.contentIntent != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // Keep the requested freeform/split bundle while adding the Android 14+
+                // Keep the requested freeform bundle while adding the Android 14+
                 // background PendingIntent allowance. Previously one bundle replaced the other,
                 // so a swipe-down request could be silently rejected before the app opened.
                 val options = ActivityOptions.makeBasic()
@@ -910,7 +885,7 @@ class SmartIslandOverlayService : AccessibilityService() {
                 val bundle = options.toBundle() ?: android.os.Bundle()
                 bundle.putInt(
                     "android.activity.windowingMode",
-                    if (mode == AppLaunchMode.SplitScreen) WINDOWING_MODE_SPLIT_SCREEN_PRIMARY else WINDOWING_MODE_FREEFORM
+                    WINDOWING_MODE_FREEFORM
                 )
                 startActivity(launchIntent, bundle)
             }
@@ -1000,7 +975,6 @@ class SmartIslandOverlayService : AccessibilityService() {
         private const val TAG = "SmartIslandOverlayService"
         private const val NOTIFICATION_ID = 8105
         private const val WINDOWING_MODE_FREEFORM = 5
-        private const val WINDOWING_MODE_SPLIT_SCREEN_PRIMARY = 3
         private const val OVERLAY_CHANNEL_ID = "smart_island_overlay"
         private const val OVERLAY_CHANNEL_NAME = "Smart Island overlay"
         private const val AUTO_COLLAPSE_DELAY_MS = 500L

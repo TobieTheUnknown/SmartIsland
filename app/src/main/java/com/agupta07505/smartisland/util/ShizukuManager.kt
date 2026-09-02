@@ -197,7 +197,6 @@ object ShizukuManager {
         }
         val windowMode = when (mode) {
             AppLaunchMode.Fullscreen -> 1
-            AppLaunchMode.SplitScreen -> 3
             AppLaunchMode.Freeform -> 5
         }
         runShizukuCommands(listOf(launchAppWindowCommand(componentName, windowMode, bounds)))
