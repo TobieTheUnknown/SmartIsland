@@ -104,7 +104,6 @@ fun IslandOverlayView(
     onSwipeUpNotification: (String) -> NotificationSwipeAction,
     onOpenFloatingWindow: (String) -> Unit,
     onOpenControlCenter: () -> Unit,
-    onParkVisibleTasks: () -> Unit,
     statusBarHeight: Float,
     modifier: Modifier = Modifier,
     isInputActive: Boolean = false,
@@ -118,7 +117,6 @@ fun IslandOverlayView(
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUpNotification)
     val currentOnOpenFloatingWindow by rememberUpdatedState(onOpenFloatingWindow)
     val currentOnOpenControlCenter by rememberUpdatedState(onOpenControlCenter)
-    val currentOnParkVisibleTasks by rememberUpdatedState(onParkVisibleTasks)
     val currentExpanded by rememberUpdatedState(expanded)
     val scope = rememberCoroutineScope()
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -531,10 +529,7 @@ fun IslandOverlayView(
                                         SmartIslandRepositories.notificationRepository(context).resetTimer()
                                     }
                                 } else if (gestureAxis != GestureAxis.Horizontal) {
-                                    if (isDragging && totalDragY > swipeDownThreshold) {
-                                        gestureCommitted = true
-                                        currentOnParkVisibleTasks()
-                                    } else if (!isDragging || abs(totalDragY) < 10f) {
+                                    if (!isDragging || abs(totalDragY) < 10f) {
                                         if (isHoldRegistered || totalElapsedMs >= HOLD_GESTURE_THRESHOLD_MS) {
                                             currentOnOpenControlCenter()
                                         } else {

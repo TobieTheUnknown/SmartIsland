@@ -499,8 +499,7 @@ class SmartIslandOverlayService : AccessibilityService() {
                             onOpenNotification = { notification, mode -> openNotification(notification, mode) },
                             onLaunchApp = { packageName, mode -> launchApp(packageName, mode) },
                             onOpenFloatingWindow = { key -> openNotificationInFloatingWindow(key) },
-                            onOpenControlCenter = { openControlCenter() },
-                            onParkVisibleTasks = { parkVisibleTasksFromCollapsedIsland() }
+                            onOpenControlCenter = { openControlCenter() }
                         )
                     }
                 }
@@ -868,14 +867,6 @@ class SmartIslandOverlayService : AccessibilityService() {
             scheduleWindowControls(packageName, defaultFreeformBounds())
         }
         finishAppLaunch()
-    }
-
-    private fun parkVisibleTasksFromCollapsedIsland() {
-        if (!viewModel.settings.value.enableExperimentalWindowControls || !ShizukuManager.hasPermission()) {
-            Toast.makeText(this, "Le rangement des fenêtres requiert Shizuku", Toast.LENGTH_SHORT).show()
-            return
-        }
-        windowControls?.parkVisibleTasksEvenly()
     }
 
     private fun scheduleWindowControls(packageName: String, bounds: android.graphics.Rect) {

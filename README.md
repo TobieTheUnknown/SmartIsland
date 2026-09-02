@@ -48,7 +48,7 @@ This repository is a GPLv3 fork of [agupta07505/SmartIsland](https://github.com/
 | Area | Fork additions |
 | --- | --- |
 | **Windowed apps** | App shortcuts and notifications can launch full screen, freeform, or split screen. Freeform windows receive compact move and corner-resize handles through Shizuku. |
-| **Window bubbles** | Drag a window to either side to park it as an app-icon bubble; tap recalls it in freeform, long-press opens it full screen. Dragging the collapsed Island downward parks all currently visible user tasks into evenly distributed left/right bubbles. |
+| **Window bubbles** | Drag a window to either side to park it as an app-icon bubble; tap recalls it in freeform, long-press opens it full screen. |
 | **Window lifecycle** | Exact task-ID reconciliation avoids package-based duplicate task restores on Android 17. Home can preserve known freeform work as bubbles, and controls follow the visible foreground window. |
 | **Notification choices** | All compatible apps are enabled by default. Exclude an app from the per-app list or directly from its notification; native Android notification handling remains independent. A ban can be undone briefly, and exclusions can be reset with confirmation. |
 | **Gestures & feedback** | App/notification gestures use axis locking, progressive targets and concise feedback. The expanded Island closes on a live outside tap; the collapsed Island long-press opens notification history. |
@@ -114,7 +114,7 @@ The task-ID based freeform/bubble handling and the notification exclusion model 
 | **In-App GitHub Release Checker** | In-app GitHub update checks and changelog insights with an explicit user toggle (`allowNetworkChecks`) and strict offline mode fallback. |
 | **Full-Color App Icons** | Extracted launcher icons with LRU caching for crisp, authentic app icons in both collapsed pill and expanded cards. |
 | **Battery Modes (Low & Saver)** | Dynamic Battery island displaying Green for Charging, Pulsing Red for Low Battery (&le; 20%), and Warm Amber for Battery Saver ON with live battery percentage badge. |
-| **Gesture Control Engine** | Tap, hold, axis-locked notification/app swipes, and a collapsed-Island swipe-down that parks visible tasks as evenly distributed bubbles. |
+| **Gesture Control Engine** | Tap, hold, axis-locked notification/app swipes, and protected system swipe regions. |
 | **Split Island Multi-State** | Secondary auxiliary bubble for concurrent background activities (e.g. Music + Hotspot, Call + Bluetooth, Timer + Music). |
 | **Wavy Music Player** | Real-time audio waveform scrubber, ambient album artwork background glow, track metadata, and a reactive, actionable audio-output label. |
 | **Message Sync Suppression** | Automatically filters background message polling notifications (e.g. Snapchat, WhatsApp sync) to prevent download mode hijacking. |
@@ -124,7 +124,7 @@ The task-ID based freeform/bubble handling and the notification exclusion model 
 | **Wi-Fi Hotspot Monitor** | Live tethering client counter, SSID badge, data usage, and quick turn-off action. |
 | **Flashlight & Screen Recording** | Active torch toggle card and live screen recording timer overlay. |
 | **App Shortcuts Launcher** | Quick-launch grid with up to 8 pinned apps or auto-filled recent applications. |
-| **Shizuku Freeform Sessions** | Move/resize controls, independent multi-window tracking, edge parking bubbles, Home-to-bubble return, task-ID recovery, tap-to-recall, long-press-to-fullscreen, and bulk parking from the collapsed Island. |
+| **Shizuku Freeform Sessions** | Move/resize controls, independent multi-window tracking, edge parking bubbles, Home-to-bubble return, task-ID recovery, tap-to-recall, and long-press-to-fullscreen. |
 | **Native Widget Pages** | Multiple Android widgets per reorderable page, live previews, vertical scrolling, per-widget sizing, and automatic or user-defined Island height up to 80% of the available screen area. |
 | **Custom RGB Color Studio** | Fine-grained Red, Green, Blue slider color picker with live Hex preview for all 13 dynamic modes. |
 | **Notch & Layout Presets** | Instant 1-tap calibration for Center Hole, Wide Island, Left Corner, Right Corner, and Compact Pill. |
@@ -164,7 +164,7 @@ Smart Island features a comprehensive gesture engine to manage notifications, mu
 | **1** | **Tap collapsed pill** | **Expand & Collapse** | Tap the Island to open its current page; tap outside the live overlay to collapse it. Long-pressing the collapsed notch opens Notification History. |
 | **2** | **Tap an app/notification** | **Full Screen** | A normal tap opens the selected source application full screen. |
 | **3** | **Long press an app/notification** | **Split Screen** | Hold the selected card or app icon without dragging to request Android split screen. |
-| **4** | **Swipe Down** | **Floating Window / Park tasks** | In the expanded Island, drag the selected app or notification downward to launch it freeform. From the collapsed Island, swipe down to park all visible user tasks into alternating side bubbles. *(Requires Shizuku or OEM freeform support.)* |
+| **4** | **Swipe Down** | **Floating Window** | In the expanded Island, drag the selected app or notification downward to launch it freeform. *(Requires Shizuku or OEM freeform support.)* |
 | **5** | **Swipe Left / Right** | **Switch Item** | Horizontal gesture locking navigates notifications and tabs while reducing accidental vertical dismissals and media seeks. |
 
 ---

@@ -53,9 +53,7 @@ class ExperimentalWindowControls(
         val handle: View,
         var onLeft: Boolean,
         var centerY: Int,
-        var restoring: Boolean = false,
-        /** Fullscreen tasks become shortcut bubbles; their exact task cannot be resized. */
-        val launchFreeformOnRestore: Boolean = false
+        var restoring: Boolean = false
     )
     private data class ParkingSlot(
         val onLeft: Boolean,
@@ -74,7 +72,6 @@ class ExperimentalWindowControls(
     internal enum class MoveTarget { None, Island, Left, Right, Fullscreen }
     internal enum class BubbleReleaseAction { Windowed, Fullscreen, Drag }
     internal enum class BubbleDropTarget { None, Island, Fullscreen }
-    internal data class BulkBubblePlacement(val onLeft: Boolean, val centerY: Int)
 
     private val density = context.resources.displayMetrics.density
     private val resizeRequests = Channel<ResizeRequest>(Channel.CONFLATED)
@@ -107,55 +104,6 @@ class ExperimentalWindowControls(
 
     fun show(taskId: Int, initialBounds: Rect, packageName: String) {
         activate(taskId, initialBounds, packageName, restoredParkingSlot = null)
-    }
-
-    /**
-     * Gesture-only bulk parking for the collapsed Island. Every currently visible user task is
-     * minimized into an alternating side bubble. System UI, the launcher and Smart Island itself
-     * are deliberately excluded.
-     */
-    fun parkVisibleTasksEvenly() {
-        scope.launch {
-            val tasks = ShizukuManager.listVisibleTasks().getOrElse { error ->
-                android.util.Log.w(TAG, "Unable to list visible tasks for bulk parking", error)
-                return@launch
-            }.filter(::isBulkParkEligible)
-            if (tasks.isEmpty()) return@launch
-
-            val placements = bulkBubblePlacements(
-                count = tasks.size,
-                screenHeight = screenBounds().height(),
-                topInsetPx = BULK_BUBBLE_TOP_INSET_DP.dp,
-                bottomInsetPx = BULK_BUBBLE_BOTTOM_INSET_DP.dp
-            )
-            if (tasks.any { it.taskId == activeTaskId }) {
-                removeActiveViews()
-                activeTaskId = null
-                activePackageName = null
-                activeBounds = null
-                activeParkingSlot = null
-                controlsMinimized = false
-                PerformanceDiagnostics.setWindowControlsVisible(false)
-            }
-            tasks.zip(placements).forEach { (task, placement) ->
-                ShizukuManager.minimizeTask(task.taskId)
-                    .onSuccess {
-                        val bounds = task.bounds ?: defaultBulkRestoreBounds()
-                        createParkedBubble(
-                            taskId = task.taskId,
-                            packageName = task.packageName.orEmpty(),
-                            restoreBounds = if (task.isFreeform) bounds else defaultBulkRestoreBounds(),
-                            onLeft = placement.onLeft,
-                            centerY = placement.centerY,
-                            launchFreeformOnRestore = !task.isFreeform
-                        )
-                        trackedWindows.remove(task.taskId)
-                    }
-                    .onFailure { error ->
-                        android.util.Log.w(TAG, "Unable to bulk-park task ${task.taskId}", error)
-                    }
-            }
-        }
     }
 
     private fun activate(
@@ -563,8 +511,7 @@ class ExperimentalWindowControls(
         packageName: String,
         restoreBounds: Rect,
         onLeft: Boolean,
-        centerY: Int,
-        launchFreeformOnRestore: Boolean = false
+        centerY: Int
     ) {
         parkedTasks.remove(taskId)?.let { removeView(it.handle) }
         lateinit var parkedTask: ParkedTask
@@ -595,10 +542,7 @@ class ExperimentalWindowControls(
                 if (onLeft) OverlayEntrance.BubbleLeft else OverlayEntrance.BubbleRight
             )
         }
-        parkedTask = ParkedTask(
-            taskId, packageName, restoreBounds, sideHandle, onLeft, centerY,
-            launchFreeformOnRestore = launchFreeformOnRestore
-        )
+        parkedTask = ParkedTask(taskId, packageName, restoreBounds, sideHandle, onLeft, centerY)
         parkedTasks[taskId] = parkedTask
     }
 
@@ -607,10 +551,6 @@ class ExperimentalWindowControls(
         parked.restoring = true
         Toast.makeText(context, "Ouverture…", Toast.LENGTH_SHORT).show()
         scope.launch {
-            if (parked.launchFreeformOnRestore) {
-                restoreShortcutBubbleAsFreeform(parked)
-                return@launch
-            }
             // Restore the exact task that was parked.  Looking it up by package created a
             // duplicate task when the same app had been launched more than once.
             // Reorder the exact task only. Launching an activity by package is not an equivalent
@@ -643,25 +583,6 @@ class ExperimentalWindowControls(
                 ParkingSlot(parked.onLeft, parked.centerY)
             )
         }
-    }
-
-    private suspend fun restoreShortcutBubbleAsFreeform(parked: ParkedTask) {
-        val launched = launchPackage(parked.packageName, AppLaunchMode.Freeform, parked.restoreBounds)
-        if (launched.isFailure) {
-            parked.restoring = false
-            Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
-            return
-        }
-        delay(BULK_RESTORE_SETTLE_MS)
-        val task = ShizukuManager.findTaskInfo(parked.packageName).getOrNull()
-        if (task == null || !isWindowedTask(task)) {
-            parked.restoring = false
-            Toast.makeText(context, "Ouverture fenêtrée indisponible", Toast.LENGTH_SHORT).show()
-            return
-        }
-        parkedTasks.entries.removeAll { it.value === parked }
-        animateParkedBubbleExit(parked.handle, parked.onLeft)
-        activate(task.taskId, task.bounds ?: parked.restoreBounds, parked.packageName, ParkingSlot(parked.onLeft, parked.centerY))
     }
 
     private fun openParkedWindowFullscreen(parked: ParkedTask) {
@@ -1171,25 +1092,6 @@ class ExperimentalWindowControls(
         return bounds.width() < screen.width() || bounds.height() < screen.height()
     }
 
-    private fun isBulkParkEligible(task: ShizukuManager.RunningTaskInfo): Boolean {
-        val packageName = task.packageName ?: return false
-        if (packageName == context.packageName || packageName == "android" || packageName == "com.android.systemui") {
-            return false
-        }
-        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val homePackage = context.packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName
-        return packageName != homePackage
-    }
-
-    private fun defaultBulkRestoreBounds(): Rect {
-        val screen = screenBounds()
-        val width = (screen.width() * BULK_RESTORE_WIDTH_RATIO).roundToInt()
-        val height = (screen.height() * BULK_RESTORE_HEIGHT_RATIO).roundToInt()
-        val left = ((screen.width() - width) / 2).coerceAtLeast(0)
-        val top = ((screen.height() - height) / 2).coerceAtLeast(0)
-        return Rect(left, top, left + width, top + height)
-    }
-
     private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
         width,
         height,
@@ -1235,31 +1137,6 @@ class ExperimentalWindowControls(
                 rawLeft <= edgePushPx -> MoveTarget.Left
                 rawLeft >= maxLeft - edgePushPx -> MoveTarget.Right
                 else -> MoveTarget.None
-            }
-        }
-
-        /** Alternates sides and distributes each side's bubbles over the usable screen height. */
-        internal fun bulkBubblePlacements(
-            count: Int,
-            screenHeight: Int,
-            topInsetPx: Int,
-            bottomInsetPx: Int
-        ): List<BulkBubblePlacement> {
-            if (count <= 0) return emptyList()
-            val leftCount = (count + 1) / 2
-            val rightCount = count / 2
-            val minY = topInsetPx.coerceAtLeast(0)
-            val maxY = (screenHeight - bottomInsetPx).coerceAtLeast(minY)
-            fun yFor(index: Int, sideCount: Int): Int =
-                (minY + (maxY - minY) * (index + 1) / (sideCount + 1)).coerceIn(minY, maxY)
-            var leftIndex = 0
-            var rightIndex = 0
-            return List(count) { index ->
-                if (index % 2 == 0) {
-                    BulkBubblePlacement(onLeft = true, centerY = yFor(leftIndex++, leftCount))
-                } else {
-                    BulkBubblePlacement(onLeft = false, centerY = yFor(rightIndex++, rightCount))
-                }
             }
         }
 
@@ -1350,11 +1227,6 @@ class ExperimentalWindowControls(
         const val BUBBLE_ENTER_DURATION_MS = 145L
         const val BUBBLE_EXIT_DURATION_MS = 100L
         const val SIBLING_VISIBILITY_SETTLE_MS = 90L
-        const val BULK_RESTORE_SETTLE_MS = 220L
-        const val BULK_BUBBLE_TOP_INSET_DP = 180
-        const val BULK_BUBBLE_BOTTOM_INSET_DP = 120
-        const val BULK_RESTORE_WIDTH_RATIO = 0.86f
-        const val BULK_RESTORE_HEIGHT_RATIO = 0.66f
         val OVERLAY_ENTRANCE_INTERPOLATOR = DecelerateInterpolator(1.65f)
     }
 }

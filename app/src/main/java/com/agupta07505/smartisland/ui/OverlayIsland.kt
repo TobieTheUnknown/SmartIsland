@@ -29,7 +29,6 @@ fun OverlayIsland(
     onLaunchApp: (String, AppLaunchMode) -> Unit,
     onOpenFloatingWindow: (String) -> Unit,
     onOpenControlCenter: () -> Unit,
-    onParkVisibleTasks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -101,7 +100,6 @@ fun OverlayIsland(
         onSwipeUpNotification = { key -> viewModel.swipeUpNotification(key) },
         onOpenFloatingWindow = onOpenFloatingWindow,
         onOpenControlCenter = onOpenControlCenter,
-        onParkVisibleTasks = onParkVisibleTasks,
         statusBarHeight = statusBarHeight,
         isInputActive = isInputActive,
         onReplyStateChanged = { viewModel.setInputActive(it) },

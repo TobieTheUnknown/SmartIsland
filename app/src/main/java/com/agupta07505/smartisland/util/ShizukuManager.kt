@@ -32,8 +32,7 @@ object ShizukuManager {
         val isFreeform: Boolean,
         // Older shell parsing cannot always expose this flag.  Preserve the historical
         // optimistic behaviour for those compatibility results.
-        val isVisible: Boolean = true,
-        val packageName: String? = null
+        val isVisible: Boolean = true
     )
 
     /**
@@ -230,7 +229,7 @@ object ShizukuManager {
                             .thenByDescending { it.taskId }
                     )
                     .firstOrNull()
-                    ?.let { task -> RunningTaskInfo(task.taskId, task.bounds, task.isFreeform, task.isVisible, task.packageName) }
+                    ?.let { task -> RunningTaskInfo(task.taskId, task.bounds, task.isFreeform, task.isVisible) }
                     ?: throw IllegalStateException("No running task found for $packageName")
             }
         }
@@ -252,27 +251,8 @@ object ShizukuManager {
         if (taskId < 0) return@withContext Result.failure(IllegalArgumentException("Invalid task id"))
         ShizukuTaskBridge.listTasks().mapCatching { tasks ->
             tasks.firstOrNull { it.taskId == taskId }
-                ?.let { task -> RunningTaskInfo(task.taskId, task.bounds, task.isFreeform, task.isVisible, task.packageName) }
+                ?.let { task -> RunningTaskInfo(task.taskId, task.bounds, task.isFreeform, task.isVisible) }
                 ?: throw IllegalStateException("No running task found for id $taskId")
-        }
-    }
-
-    /** Visible app tasks for an explicit user gesture such as bulk parking. */
-    suspend fun listVisibleTasks(): Result<List<RunningTaskInfo>> = withContext(Dispatchers.IO) {
-        ShizukuTaskBridge.listTasks().map { tasks ->
-            tasks.asSequence()
-                .filter { it.isVisible }
-                .map { task ->
-                    RunningTaskInfo(
-                        taskId = task.taskId,
-                        bounds = task.bounds,
-                        isFreeform = task.isFreeform,
-                        isVisible = task.isVisible,
-                        packageName = task.packageName
-                    )
-                }
-                .distinctBy { it.taskId }
-                .toList()
         }
     }
 

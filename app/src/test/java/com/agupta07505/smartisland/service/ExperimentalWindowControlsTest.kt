@@ -7,7 +7,6 @@
 package com.agupta07505.smartisland.service
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExperimentalWindowControlsTest {
@@ -74,23 +73,6 @@ class ExperimentalWindowControlsTest {
                 islandHalfWidthPx = islandHalfWidth
             )
         )
-    }
-
-    @Test
-    fun bulkBubblesAlternateSidesAndDistributeEachSideEvenly() {
-        val placements = ExperimentalWindowControls.bulkBubblePlacements(
-            count = 5,
-            screenHeight = 2000,
-            topInsetPx = 200,
-            bottomInsetPx = 200
-        )
-
-        assertEquals(listOf(true, false, true, false, true), placements.map { it.onLeft })
-        assertEquals(3, placements.count { it.onLeft })
-        assertEquals(2, placements.count { !it.onLeft })
-        assertTrue(placements.all { it.centerY in 200..1800 })
-        assertTrue(placements.filter { it.onLeft }.zipWithNext().all { (a, b) -> a.centerY < b.centerY })
-        assertTrue(placements.filter { !it.onLeft }.zipWithNext().all { (a, b) -> a.centerY < b.centerY })
     }
 
     @Test
