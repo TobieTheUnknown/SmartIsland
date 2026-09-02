@@ -735,8 +735,36 @@ class SmartIslandOverlayService : AccessibilityService() {
         }
     }
 
-    private fun openNotification(notification: IslandNotification, mode: AppLaunchMode = AppLaunchMode.Fullscreen) {
+    private fun openNotification(
+        notification: IslandNotification,
+        mode: AppLaunchMode = AppLaunchMode.Fullscreen,
+        preferShizukuSplit: Boolean = true
+    ) {
         if (mode != AppLaunchMode.Freeform) windowControls?.hideActiveControls()
+        // PendingIntent launch options are frequently downgraded to fullscreen on Android 17.
+        // For an explicit split-screen request, use Shizuku's ActivityTaskManager shell path
+        // first, exactly like the app dock does; retain the PendingIntent route as fallback.
+        val splitComponent = packageManager.getLaunchIntentForPackage(notification.packageName)
+            ?.component
+            ?.flattenToString()
+        if (mode == AppLaunchMode.SplitScreen &&
+            preferShizukuSplit &&
+            splitComponent != null &&
+            ShizukuManager.hasPermission()
+        ) {
+            serviceScope.launch {
+                val result = ShizukuManager.launchAppWindow(splitComponent, AppLaunchMode.SplitScreen)
+                if (result.isFailure) {
+                    openNotification(notification, mode, preferShizukuSplit = false)
+                    return@launch
+                }
+                if (notification.mode != com.agupta07505.smartisland.model.IslandMode.Music) {
+                    notificationRepository.removeNotification(notification.key)
+                }
+                viewModel.collapse()
+            }
+            return
+        }
         val windowOptions = if (mode == AppLaunchMode.Fullscreen || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
             null
         } else {
