@@ -70,6 +70,8 @@ class IslandViewModel(
     val isLocked = MutableStateFlow(false)
     val isInputActive = MutableStateFlow(false)
     val actionFeedback = MutableStateFlow<String?>(null)
+    /** Most recent ban can be reverted from the Island for a few seconds. */
+    val pendingBanUndoPackage = MutableStateFlow<String?>(null)
 
     val mode: StateFlow<IslandMode> = combine(visibleNotifications, selectedIndex) { list, idx ->
         list.getOrNull(idx)?.mode ?: IslandMode.Empty
@@ -81,6 +83,7 @@ class IslandViewModel(
 
     private var autoCollapseJob: Job? = null
     private var actionFeedbackJob: Job? = null
+    private var banUndoJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -289,6 +292,7 @@ class IslandViewModel(
      */
     fun banNotificationPackage(packageName: String) {
         if (packageName.isBlank()) return
+        if (packageName in settings.value.disabledNotificationPackages) return
         val removed = visibleNotifications.value.any { it.packageName == packageName }
         notificationRepo.removeNotificationsForPackage(packageName)
         notificationRepo.sendCommand(SmartIslandCommand.BanNotificationPackage(packageName))
@@ -297,12 +301,31 @@ class IslandViewModel(
                 settings.value.disabledNotificationPackages + packageName
             )
         }
+        banUndoJob?.cancel()
+        pendingBanUndoPackage.value = packageName
+        banUndoJob = viewModelScope.launch {
+            delay(BAN_UNDO_DURATION_MS)
+            pendingBanUndoPackage.value = null
+        }
         if (removed && visibleNotifications.value.isEmpty()) {
             collapse()
         } else if (removed) {
             showActionFeedback("Ignoré")
             resetAutoCollapseTimer()
         }
+    }
+
+    fun undoLastNotificationBan() {
+        val packageName = pendingBanUndoPackage.value ?: return
+        banUndoJob?.cancel()
+        pendingBanUndoPackage.value = null
+        notificationRepo.sendCommand(SmartIslandCommand.UnbanNotificationPackage(packageName))
+        viewModelScope.launch {
+            settingsRepo.setDisabledNotificationPackages(
+                settings.value.disabledNotificationPackages - packageName
+            )
+        }
+        showActionFeedback("App réactivée")
     }
 
     private fun showActionFeedback(message: String) {
@@ -334,6 +357,7 @@ class IslandViewModel(
     companion object {
         private const val TAG = "IslandViewModel"
         private const val ACTION_FEEDBACK_DURATION_MS = 1_600L
+        private const val BAN_UNDO_DURATION_MS = 5_000L
         fun provideFactory(
             context: Context,
             settingsRepo: SmartIslandSettingsRepository,

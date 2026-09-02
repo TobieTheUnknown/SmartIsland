@@ -498,8 +498,9 @@ class SmartIslandOverlayService : AccessibilityService() {
                             statusBarHeight = statusBarHeight,
                             onOpenNotification = { notification, mode -> openNotification(notification, mode) },
                             onLaunchApp = { packageName, mode -> launchApp(packageName, mode) },
-                            onOpenFloatingWindow = { openCurrentNotificationInFloatingWindow() },
-                            onOpenControlCenter = { openControlCenter() }
+                            onOpenFloatingWindow = { key -> openNotificationInFloatingWindow(key) },
+                            onOpenControlCenter = { openControlCenter() },
+                            onParkVisibleTasks = { parkVisibleTasksFromCollapsedIsland() }
                         )
                     }
                 }
@@ -760,11 +761,15 @@ class SmartIslandOverlayService : AccessibilityService() {
         }
         if (notification.contentIntent != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Keep the requested freeform/split bundle while adding the Android 14+
+                // background PendingIntent allowance. Previously one bundle replaced the other,
+                // so a swipe-down request could be silently rejected before the app opened.
                 val options = ActivityOptions.makeBasic()
                     .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
                     .toBundle()
+                    .apply { windowOptions?.let(::putAll) }
                 runCatchingLogged(TAG, "Failed to send content intent with options") {
-                    notification.contentIntent.send(this, 0, null, null, null, null, windowOptions ?: options)
+                    notification.contentIntent.send(this, 0, null, null, null, null, options)
                 }
             } else {
                 runCatchingLogged(TAG, "Failed to send content intent") {
@@ -837,6 +842,14 @@ class SmartIslandOverlayService : AccessibilityService() {
         finishAppLaunch()
     }
 
+    private fun parkVisibleTasksFromCollapsedIsland() {
+        if (!viewModel.settings.value.enableExperimentalWindowControls || !ShizukuManager.hasPermission()) {
+            Toast.makeText(this, "Le rangement des fenêtres requiert Shizuku", Toast.LENGTH_SHORT).show()
+            return
+        }
+        windowControls?.parkVisibleTasksEvenly()
+    }
+
     private fun scheduleWindowControls(packageName: String, bounds: android.graphics.Rect) {
         if (!viewModel.settings.value.enableExperimentalWindowControls || !ShizukuManager.hasPermission()) return
         serviceScope.launch {
@@ -850,7 +863,10 @@ class SmartIslandOverlayService : AccessibilityService() {
                 }
                 if (taskInfo != null) break
             }
-            if (taskInfo?.isFreeform == true) {
+            val resolvedBounds = taskInfo?.bounds ?: bounds
+            val looksWindowed = resolvedBounds.width() < resources.displayMetrics.widthPixels ||
+                resolvedBounds.height() < resources.displayMetrics.heightPixels
+            if (taskInfo != null && (taskInfo.isFreeform || looksWindowed)) {
                 windowControls?.show(taskInfo.taskId, taskInfo.bounds ?: bounds, packageName)
             } else {
                 // A launch may be accepted but downgraded by Android/OEM policy to fullscreen.
@@ -900,10 +916,8 @@ class SmartIslandOverlayService : AccessibilityService() {
         )
     }
 
-    private fun openCurrentNotificationInFloatingWindow() {
-        val list = viewModel.notifications.value
-        val index = viewModel.selectedIndex.value
-        list.getOrNull(index)?.let { notification ->
+    private fun openNotificationInFloatingWindow(key: String) {
+        viewModel.visibleNotifications.value.firstOrNull { it.key == key }?.let { notification ->
             openNotification(notification, AppLaunchMode.Freeform)
         } ?: viewModel.collapse()
     }

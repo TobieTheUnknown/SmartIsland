@@ -96,18 +96,21 @@ fun IslandOverlayView(
     onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
     onNotificationActionCompleted: (String, String?) -> Unit,
     onNotificationBanned: (String) -> Unit,
+    onUndoNotificationBan: () -> Unit,
     onNotificationPinned: (String) -> Unit,
     onNotificationSnoozed: (String, Long) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
     onToggleExpanded: () -> Unit,
     onSwipeUpNotification: (String) -> NotificationSwipeAction,
-    onOpenFloatingWindow: () -> Unit,
+    onOpenFloatingWindow: (String) -> Unit,
     onOpenControlCenter: () -> Unit,
+    onParkVisibleTasks: () -> Unit,
     statusBarHeight: Float,
     modifier: Modifier = Modifier,
     isInputActive: Boolean = false,
     onReplyStateChanged: (Boolean) -> Unit = {},
-    actionFeedback: String? = null
+    actionFeedback: String? = null,
+    pendingBanUndoPackage: String? = null
 ) {
     // Fix #1: rememberUpdatedState ensures the lambda is always fresh
     // even though pointerInput(Unit) never restarts its coroutine
@@ -115,6 +118,7 @@ fun IslandOverlayView(
     val currentOnSwipeUp by rememberUpdatedState(onSwipeUpNotification)
     val currentOnOpenFloatingWindow by rememberUpdatedState(onOpenFloatingWindow)
     val currentOnOpenControlCenter by rememberUpdatedState(onOpenControlCenter)
+    val currentOnParkVisibleTasks by rememberUpdatedState(onParkVisibleTasks)
     val currentExpanded by rememberUpdatedState(expanded)
     val scope = rememberCoroutineScope()
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -520,14 +524,17 @@ fun IslandOverlayView(
                                                 DRAG_EXIT_OFFSET_DP * displayMetrics.density,
                                                 tween(120, easing = FastOutSlowInEasing)
                                             ) { dragOffset = value }
-                                            currentOnOpenFloatingWindow()
+                                            currentActiveNotificationKey?.let(currentOnOpenFloatingWindow)
                                             dragOffset = 0f
                                         }
                                     } else if (!isDragging || abs(dragOffset) < 10f) {
                                         SmartIslandRepositories.notificationRepository(context).resetTimer()
                                     }
                                 } else if (gestureAxis != GestureAxis.Horizontal) {
-                                    if (!isDragging || abs(dragOffset) < 10f) {
+                                    if (isDragging && totalDragY > swipeDownThreshold) {
+                                        gestureCommitted = true
+                                        currentOnParkVisibleTasks()
+                                    } else if (!isDragging || abs(totalDragY) < 10f) {
                                         if (isHoldRegistered || totalElapsedMs >= HOLD_GESTURE_THRESHOLD_MS) {
                                             currentOnOpenControlCenter()
                                         } else {
@@ -783,6 +790,29 @@ fun IslandOverlayView(
             ) {
                 Text(
                     text = actionFeedback,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Kept outside the notification card: banning the last card collapses the Island, but
+        // the reversal must remain reachable for its short lifetime.
+        if (pendingBanUndoPackage != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        translationY = yOffset.toPx() + safeHeight.toPx() + 8.dp.toPx()
+                    }
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.90f))
+                    .clickable(onClick = onUndoNotificationBan)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "App exclue · Annuler",
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold

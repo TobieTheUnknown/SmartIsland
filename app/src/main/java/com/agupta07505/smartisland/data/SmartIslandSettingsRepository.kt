@@ -270,8 +270,10 @@ class SmartIslandSettingsRepository(private val context: Context) {
                     ?.filter { it.isNotBlank() && it.length <= MAX_PACKAGE_NAME_LENGTH }
                     ?.toSet()
                     ?: defaults.allowedNotificationPackages,
-                useNotificationAllowlist = prefs[Keys.UseNotificationAllowlist]
-                    ?: defaults.useNotificationAllowlist,
+                // The former allowlist/learning switch was confusing.  Keep its stored value
+                // only for backwards-compatible parsing; filtering is now always allow-all
+                // with explicit exclusions.
+                useNotificationAllowlist = false,
                 showNotificationBlockButton = prefs[Keys.ShowNotificationBlockButton]
                     ?: defaults.showNotificationBlockButton,
                 disabledSoundPackages = prefs[Keys.DisabledSoundPackages]
@@ -546,8 +548,10 @@ class SmartIslandSettingsRepository(private val context: Context) {
             .filter { pkg -> pkg.isNotBlank() && pkg.length <= MAX_PACKAGE_NAME_LENGTH }
             .toSet()
     }
+    @Suppress("UNUSED_PARAMETER")
     suspend fun setUseNotificationAllowlist(value: Boolean) = editSafely {
-        it[Keys.UseNotificationAllowlist] = value
+        // Migration cleanup: a legacy allowlist must never silently suppress notifications.
+        it[Keys.UseNotificationAllowlist] = false
     }
     suspend fun setShowNotificationBlockButton(value: Boolean) = editSafely {
         it[Keys.ShowNotificationBlockButton] = value

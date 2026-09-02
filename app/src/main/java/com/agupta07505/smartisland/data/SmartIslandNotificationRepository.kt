@@ -341,5 +341,6 @@ class SmartIslandNotificationRepository : INotificationRepository {
 sealed interface SmartIslandCommand {
     data class CancelNotification(val key: String) : SmartIslandCommand
     data class BanNotificationPackage(val packageName: String) : SmartIslandCommand
+    data class UnbanNotificationPackage(val packageName: String) : SmartIslandCommand
     data class SeekTo(val packageName: String, val positionMs: Long) : SmartIslandCommand
 }

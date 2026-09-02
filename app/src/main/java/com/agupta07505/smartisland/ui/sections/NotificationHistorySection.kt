@@ -114,8 +114,7 @@ private data class RetentionOption(val hours: Int, val label: String)
 private enum class HistoryIslandFilter(val label: String) {
     All("All"),
     Shown("Shown"),
-    Learning("Learning"),
-    Normal("Normal mode"),
+    Excluded("Excluded"),
     Media("Media off"),
     Filtered("Filtered")
 }
@@ -984,8 +983,7 @@ private fun historyIslandFilter(disposition: String): HistoryIslandFilter {
     val value = disposition.lowercase(Locale.ROOT)
     return when {
         value.startsWith("shown") -> HistoryIslandFilter.Shown
-        "learning" in value -> HistoryIslandFilter.Learning
-        "normal mode" in value -> HistoryIslandFilter.Normal
+        "learning" in value || "normal mode" in value || "excluded" in value -> HistoryIslandFilter.Excluded
         "media" in value -> HistoryIslandFilter.Media
         else -> HistoryIslandFilter.Filtered
     }
@@ -994,8 +992,7 @@ private fun historyIslandFilter(disposition: String): HistoryIslandFilter {
 private fun historyDispositionBadge(disposition: String): Pair<String, Color> =
     when (historyIslandFilter(disposition)) {
         HistoryIslandFilter.Shown -> "Affichée" to Color(0xFF10B981)
-        HistoryIslandFilter.Learning -> "Learning" to Color(0xFFF59E0B)
-        HistoryIslandFilter.Normal -> "Non sélectionnée" to Color(0xFFF97316)
+        HistoryIslandFilter.Excluded -> "Exclue" to Color(0xFFF59E0B)
         HistoryIslandFilter.Media -> "Média désactivé" to Color(0xFF8B5CF6)
         HistoryIslandFilter.Filtered -> "Filtrée" to Color(0xFF64748B)
         HistoryIslandFilter.All -> "Smart Island" to Color(0xFF38BDF8)

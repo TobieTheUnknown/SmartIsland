@@ -7,6 +7,7 @@
 package com.agupta07505.smartisland.service
 
 import android.app.ActivityOptions
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -21,6 +22,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import com.agupta07505.smartisland.util.ShizukuManager
@@ -51,7 +53,9 @@ class ExperimentalWindowControls(
         val handle: View,
         var onLeft: Boolean,
         var centerY: Int,
-        var restoring: Boolean = false
+        var restoring: Boolean = false,
+        /** Fullscreen tasks become shortcut bubbles; their exact task cannot be resized. */
+        val launchFreeformOnRestore: Boolean = false
     )
     private data class ParkingSlot(
         val onLeft: Boolean,
@@ -63,11 +67,14 @@ class ExperimentalWindowControls(
         var bounds: Rect,
         var parkingSlot: ParkingSlot? = null
     )
+    private data class MoveCue(val target: MoveTarget, val progress: Float)
 
     private enum class Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+    private enum class OverlayEntrance { Chrome, BubbleLeft, BubbleRight }
     internal enum class MoveTarget { None, Island, Left, Right, Fullscreen }
     internal enum class BubbleReleaseAction { Windowed, Fullscreen, Drag }
     internal enum class BubbleDropTarget { None, Island, Fullscreen }
+    internal data class BulkBubblePlacement(val onLeft: Boolean, val centerY: Int)
 
     private val density = context.resources.displayMetrics.density
     private val resizeRequests = Channel<ResizeRequest>(Channel.CONFLATED)
@@ -100,6 +107,55 @@ class ExperimentalWindowControls(
 
     fun show(taskId: Int, initialBounds: Rect, packageName: String) {
         activate(taskId, initialBounds, packageName, restoredParkingSlot = null)
+    }
+
+    /**
+     * Gesture-only bulk parking for the collapsed Island. Every currently visible user task is
+     * minimized into an alternating side bubble. System UI, the launcher and Smart Island itself
+     * are deliberately excluded.
+     */
+    fun parkVisibleTasksEvenly() {
+        scope.launch {
+            val tasks = ShizukuManager.listVisibleTasks().getOrElse { error ->
+                android.util.Log.w(TAG, "Unable to list visible tasks for bulk parking", error)
+                return@launch
+            }.filter(::isBulkParkEligible)
+            if (tasks.isEmpty()) return@launch
+
+            val placements = bulkBubblePlacements(
+                count = tasks.size,
+                screenHeight = screenBounds().height(),
+                topInsetPx = BULK_BUBBLE_TOP_INSET_DP.dp,
+                bottomInsetPx = BULK_BUBBLE_BOTTOM_INSET_DP.dp
+            )
+            if (tasks.any { it.taskId == activeTaskId }) {
+                removeActiveViews()
+                activeTaskId = null
+                activePackageName = null
+                activeBounds = null
+                activeParkingSlot = null
+                controlsMinimized = false
+                PerformanceDiagnostics.setWindowControlsVisible(false)
+            }
+            tasks.zip(placements).forEach { (task, placement) ->
+                ShizukuManager.minimizeTask(task.taskId)
+                    .onSuccess {
+                        val bounds = task.bounds ?: defaultBulkRestoreBounds()
+                        createParkedBubble(
+                            taskId = task.taskId,
+                            packageName = task.packageName.orEmpty(),
+                            restoreBounds = if (task.isFreeform) bounds else defaultBulkRestoreBounds(),
+                            onLeft = placement.onLeft,
+                            centerY = placement.centerY,
+                            launchFreeformOnRestore = !task.isFreeform
+                        )
+                        trackedWindows.remove(task.taskId)
+                    }
+                    .onFailure { error ->
+                        android.util.Log.w(TAG, "Unable to bulk-park task ${task.taskId}", error)
+                    }
+            }
+        }
     }
 
     private fun activate(
@@ -139,9 +195,18 @@ class ExperimentalWindowControls(
                 // Keep the app that was visible before a freeform task came to the front. It
                 // may be full-screen, so it is intentionally not part of trackedWindows.
                 lastBackgroundPackage = foregroundPackage
-                // The tracked freeform app is now behind a real full-screen app. Keeping its
-                // chrome visible creates detached handles over unrelated content.
-                hideActiveControls()
+                // Accessibility focus changes alone are not a reliable visibility signal on
+                // Android 17. Check the *exact* active task before hiding its chrome: visible
+                // freeform content keeps its handles; a fullscreen app truly above it does not.
+                val activeId = activeTaskId ?: return
+                resyncJob?.cancel()
+                resyncJob = scope.launch {
+                    delay(FOREGROUND_RECONCILE_DELAY_MS)
+                    val active = ShizukuManager.findTaskInfo(activeId).getOrNull() ?: return@launch
+                    if (!active.isVisible) {
+                        hideActiveControls()
+                    }
+                }
                 return
             }
             if (target.taskId != activeTaskId) {
@@ -160,10 +225,10 @@ class ExperimentalWindowControls(
             delay(FOREGROUND_RECONCILE_DELAY_MS)
             val currentTaskId = activeTaskId ?: return@launch
             ShizukuManager.findTaskInfo(currentTaskId).getOrNull()?.let { info ->
-                if (!info.isFreeform) {
-                    hideActiveControls()
-                    return@let
-                }
+                // A few Android 17 builds report the parent/root task here, with fullscreen
+                // bounds, immediately after a freeform resize.  The active task remains the
+                // authority until an explicit Home/fullscreen action, so retain its controls
+                // rather than making them disappear after a short idle delay.
                 val bounds = info.bounds ?: activeBounds ?: return@let
                 reconcileTaskIdentity(packageName, info.taskId, bounds)
                 activeBounds = Rect(bounds)
@@ -211,12 +276,12 @@ class ExperimentalWindowControls(
         controlsMinimized = false
         bottomHandle = handleView("—", HANDLE_WIDTH_DP, HANDLE_HEIGHT_DP).also { view ->
             installMoveGesture(view)
-            addView(view, bottomHandleParams(bounds))
+            addView(view, bottomHandleParams(bounds), OverlayEntrance.Chrome, delayMs = 12L)
         }
         Corner.entries.forEach { corner ->
             cornerHandles[corner] = cornerView().also { view ->
                 installResizeGesture(view, corner)
-                addView(view, cornerParams(bounds, corner))
+                addView(view, cornerParams(bounds, corner), OverlayEntrance.Chrome, delayMs = 24L)
             }
         }
     }
@@ -235,7 +300,7 @@ class ExperimentalWindowControls(
                 view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                 showExpandedControls(activeBounds ?: bounds)
             }
-            addView(view, restoreHandleParams(bounds))
+            addView(view, restoreHandleParams(bounds), OverlayEntrance.Chrome)
         }
     }
 
@@ -249,12 +314,13 @@ class ExperimentalWindowControls(
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    settleOverlayAnimation(view)
                     downX = event.rawX
                     downY = event.rawY
                     startBounds = Rect(activeBounds ?: return@setOnTouchListener false)
                     moved = false
                     moveTarget = MoveTarget.None
-                    updateMoveCue(view, moveTarget)
+                    updateMoveCue(view, MoveCue(MoveTarget.None, 0f))
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -273,15 +339,30 @@ class ExperimentalWindowControls(
                         screenWidth = screen.width(),
                         windowHeight = startBounds.height(),
                         screenHeight = screen.height(),
-                        edgePushPx = EDGE_PUSH_DP.dp,
+                        edgePushPx = EDGE_SNAP_DP.dp,
                         islandHalfWidthPx = ISLAND_TARGET_HALF_WIDTH_DP.dp
                     )
+                    // Side actions get a progressive cue before their release threshold. The
+                    // bottom handle deliberately remains binary: it already sits on the lower
+                    // edge of the window, so a preview zone there would be ambiguous.
+                    val cue = resolveMoveCue(
+                        rawLeft = rawLeft,
+                        rawTop = rawTop,
+                        windowWidth = startBounds.width(),
+                        screenWidth = screen.width(),
+                        windowHeight = startBounds.height(),
+                        screenHeight = screen.height(),
+                        edgeSnapPx = EDGE_SNAP_DP.dp,
+                        edgePreviewPx = EDGE_PREVIEW_DP.dp,
+                        islandHalfWidthPx = ISLAND_TARGET_HALF_WIDTH_DP.dp,
+                        actionTarget = moveTarget
+                    )
                     if (moveTarget != previousTarget) {
-                        updateMoveCue(view, moveTarget)
                         if (moveTarget != MoveTarget.None) {
                             view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                         }
                     }
+                    updateMoveCue(view, cue)
                     val left = rawLeft.coerceIn(0, maxLeft)
                     val top = rawTop
                         .coerceIn(0, (screen.height() - startBounds.height()).coerceAtLeast(0))
@@ -318,7 +399,7 @@ class ExperimentalWindowControls(
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     moveTarget = MoveTarget.None
-                    updateMoveCue(view, moveTarget)
+                    updateMoveCue(view, MoveCue(MoveTarget.None, 0f))
                     submitCurrentBounds(force = true)
                     resyncAfterGesture()
                     true
@@ -335,6 +416,7 @@ class ExperimentalWindowControls(
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    settleOverlayAnimation(view)
                     downX = event.rawX
                     downY = event.rawY
                     startBounds = Rect(activeBounds ?: return@setOnTouchListener false)
@@ -421,10 +503,17 @@ class ExperimentalWindowControls(
                     activeParkingSlot = null
                     controlsMinimized = false
                     PerformanceDiagnostics.setWindowControlsVisible(false)
-                    // The remaining window is still on screen: immediately put its controls on
-                    // top rather than waiting for a Home/focus accessibility event.
+                    // A sibling is not necessarily the window now in front: the user may have
+                    // focused the fullscreen app below it before parking this one.  Waiting for
+                    // the post-transition task snapshot prevents controls from being left over
+                    // that background app while preserving the instant transfer when a sibling
+                    // really becomes visible.
                     nextWindow?.let { sibling ->
-                        activate(sibling.taskId, sibling.bounds, sibling.packageName, sibling.parkingSlot)
+                        delay(SIBLING_VISIBILITY_SETTLE_MS)
+                        val siblingInfo = ShizukuManager.findTaskInfo(sibling.taskId).getOrNull()
+                        if (activeTaskId == null && siblingInfo?.isVisible == true) {
+                            activate(sibling.taskId, sibling.bounds, sibling.packageName, sibling.parkingSlot)
+                        }
                     }
                 }
         }
@@ -474,7 +563,8 @@ class ExperimentalWindowControls(
         packageName: String,
         restoreBounds: Rect,
         onLeft: Boolean,
-        centerY: Int
+        centerY: Int,
+        launchFreeformOnRestore: Boolean = false
     ) {
         parkedTasks.remove(taskId)?.let { removeView(it.handle) }
         lateinit var parkedTask: ParkedTask
@@ -496,12 +586,19 @@ class ExperimentalWindowControls(
                 onDismissed = {
                     parkedTasks.entries.removeAll { it.value.handle === view }
                     trackedWindows.remove(parkedTask.taskId)
-                    removeView(view)
+                    animateParkedBubbleExit(view, parkedTask.onLeft)
                 }
             )
-            addView(view, sideHandleParams(onLeft, centerY))
+            addView(
+                view,
+                sideHandleParams(onLeft, centerY),
+                if (onLeft) OverlayEntrance.BubbleLeft else OverlayEntrance.BubbleRight
+            )
         }
-        parkedTask = ParkedTask(taskId, packageName, restoreBounds, sideHandle, onLeft, centerY)
+        parkedTask = ParkedTask(
+            taskId, packageName, restoreBounds, sideHandle, onLeft, centerY,
+            launchFreeformOnRestore = launchFreeformOnRestore
+        )
         parkedTasks[taskId] = parkedTask
     }
 
@@ -510,15 +607,12 @@ class ExperimentalWindowControls(
         parked.restoring = true
         Toast.makeText(context, "Ouverture…", Toast.LENGTH_SHORT).show()
         scope.launch {
-            // Restore the exact task that was parked.  Looking it up by package created a
-            // duplicate task when the same app had been launched more than once.
-            val resize = ShizukuManager.resizeTask(parked.taskId, parked.restoreBounds)
-            if (resize.isFailure) {
-                parked.restoring = false
-                android.util.Log.w(TAG, "Unable to restore parked task", resize.exceptionOrNull())
-                Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
+            if (parked.launchFreeformOnRestore) {
+                restoreShortcutBubbleAsFreeform(parked)
                 return@launch
             }
+            // Restore the exact task that was parked.  Looking it up by package created a
+            // duplicate task when the same app had been launched more than once.
             // Reorder the exact task only. Launching an activity by package is not an equivalent
             // fallback: on Android 17 it can create/reuse another root, leaving this bubble
             // bound to a hidden task and its controls detached from the visible content.
@@ -529,8 +623,19 @@ class ExperimentalWindowControls(
                 Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
                 return@launch
             }
+            // Android 17 can accept a resize while this exact task is still behind another
+            // root, then defer its surface redraw until the next resize gesture.  Foreground it
+            // first, then submit the retained bounds once: the first visible frame now contains
+            // the app content rather than only our controls.
+            val resize = ShizukuManager.resizeTask(parked.taskId, parked.restoreBounds)
+            if (resize.isFailure) {
+                parked.restoring = false
+                android.util.Log.w(TAG, "Unable to size foreground parked task", resize.exceptionOrNull())
+                Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
             parkedTasks.entries.removeAll { it.value === parked }
-            removeView(parked.handle)
+            animateParkedBubbleExit(parked.handle, parked.onLeft)
             activate(
                 parked.taskId,
                 parked.restoreBounds,
@@ -538,6 +643,25 @@ class ExperimentalWindowControls(
                 ParkingSlot(parked.onLeft, parked.centerY)
             )
         }
+    }
+
+    private suspend fun restoreShortcutBubbleAsFreeform(parked: ParkedTask) {
+        val launched = launchPackage(parked.packageName, AppLaunchMode.Freeform, parked.restoreBounds)
+        if (launched.isFailure) {
+            parked.restoring = false
+            Toast.makeText(context, "Impossible d’ouvrir la fenêtre", Toast.LENGTH_SHORT).show()
+            return
+        }
+        delay(BULK_RESTORE_SETTLE_MS)
+        val task = ShizukuManager.findTaskInfo(parked.packageName).getOrNull()
+        if (task == null || !isWindowedTask(task)) {
+            parked.restoring = false
+            Toast.makeText(context, "Ouverture fenêtrée indisponible", Toast.LENGTH_SHORT).show()
+            return
+        }
+        parkedTasks.entries.removeAll { it.value === parked }
+        animateParkedBubbleExit(parked.handle, parked.onLeft)
+        activate(task.taskId, task.bounds ?: parked.restoreBounds, parked.packageName, ParkingSlot(parked.onLeft, parked.centerY))
     }
 
     private fun openParkedWindowFullscreen(parked: ParkedTask) {
@@ -659,10 +783,9 @@ class ExperimentalWindowControls(
         resyncJob = scope.launch {
             delay(220)
             ShizukuManager.findTaskInfo(taskId).getOrNull()?.let { info ->
-                if (!info.isFreeform) {
-                    hideActiveControls()
-                    return@let
-                }
+                // See onForegroundWindowChanged: a delayed task query can resolve to a root
+                // task with fullscreen bounds even though the child window is still visible.
+                // Never use that ambiguous response to hide the active controls.
                 if (info.bounds != null) {
                     reconcileTaskIdentity(packageName, info.taskId, info.bounds)
                     activeBounds = Rect(info.bounds)
@@ -692,6 +815,7 @@ class ExperimentalWindowControls(
         view.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    settleOverlayAnimation(view)
                     downX = event.rawX
                     downY = event.rawY
                     moved = false
@@ -809,21 +933,36 @@ class ExperimentalWindowControls(
         resizeRequests.trySend(ResizeRequest(taskId, Rect(bounds)))
     }
 
-    private fun updateMoveCue(view: View, target: MoveTarget) {
+    private fun updateMoveCue(view: View, cue: MoveCue) {
         val textView = view as? TextView ?: return
+        val target = cue.target
+        val progress = cue.progress.coerceIn(0f, 1f)
         textView.text = when (target) {
             MoveTarget.None -> "—"
-            MoveTarget.Island -> "PiP"
+            MoveTarget.Island -> "⌄"
             MoveTarget.Left -> "◀"
             MoveTarget.Right -> "▶"
             MoveTarget.Fullscreen -> "⛶"
         }
-        val color = when (target) {
+        val activeColor = when (target) {
             MoveTarget.None -> Color.argb(104, 18, 18, 22)
             MoveTarget.Island -> Color.argb(190, 16, 185, 129)
             MoveTarget.Left, MoveTarget.Right -> Color.argb(190, 59, 130, 246)
             MoveTarget.Fullscreen -> Color.argb(190, 168, 85, 247)
         }
+        val color = if (target == MoveTarget.None) {
+            activeColor
+        } else {
+            Color.argb(
+                (104 + (Color.alpha(activeColor) - 104) * progress).roundToInt(),
+                (18 + (Color.red(activeColor) - 18) * progress).roundToInt(),
+                (18 + (Color.green(activeColor) - 18) * progress).roundToInt(),
+                (22 + (Color.blue(activeColor) - 22) * progress).roundToInt()
+            )
+        }
+        textView.alpha = if (target == MoveTarget.None) 1f else 0.64f + 0.36f * progress
+        textView.scaleX = if (target == MoveTarget.None) 1f else 0.9f + 0.1f * progress
+        textView.scaleY = textView.scaleX
         textView.background = controlBackground(
             HANDLE_HEIGHT_DP / 2f,
             color,
@@ -842,9 +981,74 @@ class ExperimentalWindowControls(
         lastControlBounds = null
     }
 
-    private fun addView(view: View, params: WindowManager.LayoutParams) {
+    private fun addView(
+        view: View,
+        params: WindowManager.LayoutParams,
+        entrance: OverlayEntrance = OverlayEntrance.Chrome,
+        delayMs: Long = 0L
+    ) {
         runCatching { windowManager.addView(view, params) }
+            .onSuccess { animateOverlayEntrance(view, entrance, delayMs) }
             .onFailure { android.util.Log.w(TAG, "Unable to add experimental handle", it) }
+    }
+
+    /**
+     * One-shot, GPU-side entrance only.  It has no per-frame layout work and is cancelled as
+     * soon as the user starts interacting, so chrome/bubble feedback stays responsive.
+     */
+    private fun animateOverlayEntrance(view: View, entrance: OverlayEntrance, delayMs: Long) {
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            settleOverlayAnimation(view)
+            return
+        }
+        view.animate().cancel()
+        val horizontalOffset = when (entrance) {
+            OverlayEntrance.BubbleLeft -> -14.dp.toFloat()
+            OverlayEntrance.BubbleRight -> 14.dp.toFloat()
+            OverlayEntrance.Chrome -> 0f
+        }
+        view.alpha = 0f
+        view.scaleX = if (entrance == OverlayEntrance.Chrome) 0.84f else 0.78f
+        view.scaleY = view.scaleX
+        view.translationX = horizontalOffset
+        view.translationY = if (entrance == OverlayEntrance.Chrome) 5.dp.toFloat() else 0f
+        view.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationX(0f)
+            .translationY(0f)
+            .setStartDelay(delayMs)
+            .setDuration(if (entrance == OverlayEntrance.Chrome) CHROME_ENTER_DURATION_MS else BUBBLE_ENTER_DURATION_MS)
+            .setInterpolator(OVERLAY_ENTRANCE_INTERPOLATOR)
+            .start()
+    }
+
+    private fun animateParkedBubbleExit(view: View, onLeft: Boolean) {
+        if (!ValueAnimator.areAnimatorsEnabled() || !view.isAttachedToWindow) {
+            removeView(view)
+            return
+        }
+        view.animate().cancel()
+        view.animate()
+            .alpha(0f)
+            .scaleX(0.8f)
+            .scaleY(0.8f)
+            .translationX(if (onLeft) -14.dp.toFloat() else 14.dp.toFloat())
+            .setDuration(BUBBLE_EXIT_DURATION_MS)
+            .setInterpolator(OVERLAY_ENTRANCE_INTERPOLATOR)
+            .withEndAction { removeView(view) }
+            .start()
+    }
+
+    /** Input always wins over decorative animation. */
+    private fun settleOverlayAnimation(view: View) {
+        view.animate().cancel()
+        view.alpha = 1f
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.translationX = 0f
+        view.translationY = 0f
     }
 
     private fun removeView(view: View?) {
@@ -955,6 +1159,37 @@ class ExperimentalWindowControls(
         trackedWindows[taskId] = TrackedWindow(taskId, packageName, Rect(bounds), activeParkingSlot)
     }
 
+    /**
+     * Some Android 17 Binder builds omit the hidden windowing-mode field while still reporting
+     * precise non-fullscreen bounds. Treat those bounds as windowed; otherwise a successful
+     * freeform launch shows handles briefly and the delayed reconciler immediately hides them.
+     */
+    private fun isWindowedTask(info: ShizukuManager.RunningTaskInfo): Boolean {
+        if (info.isFreeform) return true
+        val bounds = info.bounds ?: return false
+        val screen = screenBounds()
+        return bounds.width() < screen.width() || bounds.height() < screen.height()
+    }
+
+    private fun isBulkParkEligible(task: ShizukuManager.RunningTaskInfo): Boolean {
+        val packageName = task.packageName ?: return false
+        if (packageName == context.packageName || packageName == "android" || packageName == "com.android.systemui") {
+            return false
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val homePackage = context.packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName
+        return packageName != homePackage
+    }
+
+    private fun defaultBulkRestoreBounds(): Rect {
+        val screen = screenBounds()
+        val width = (screen.width() * BULK_RESTORE_WIDTH_RATIO).roundToInt()
+        val height = (screen.height() * BULK_RESTORE_HEIGHT_RATIO).roundToInt()
+        val left = ((screen.width() - width) / 2).coerceAtLeast(0)
+        val top = ((screen.height() - height) / 2).coerceAtLeast(0)
+        return Rect(left, top, left + width, top + height)
+    }
+
     private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
         width,
         height,
@@ -994,12 +1229,65 @@ class ExperimentalWindowControls(
             val maxLeft = (screenWidth - windowWidth).coerceAtLeast(0)
             val maxTop = (screenHeight - windowHeight).coerceAtLeast(0)
             return when {
-                rawTop <= -edgePushPx &&
+                rawTop <= edgePushPx &&
                     abs(rawLeft + windowWidth / 2 - screenWidth / 2) <= islandHalfWidthPx -> MoveTarget.Island
-                rawTop >= maxTop + edgePushPx -> MoveTarget.Fullscreen
-                rawLeft <= -edgePushPx -> MoveTarget.Left
-                rawLeft >= maxLeft + edgePushPx -> MoveTarget.Right
+                rawTop >= maxTop - edgePushPx -> MoveTarget.Fullscreen
+                rawLeft <= edgePushPx -> MoveTarget.Left
+                rawLeft >= maxLeft - edgePushPx -> MoveTarget.Right
                 else -> MoveTarget.None
+            }
+        }
+
+        /** Alternates sides and distributes each side's bubbles over the usable screen height. */
+        internal fun bulkBubblePlacements(
+            count: Int,
+            screenHeight: Int,
+            topInsetPx: Int,
+            bottomInsetPx: Int
+        ): List<BulkBubblePlacement> {
+            if (count <= 0) return emptyList()
+            val leftCount = (count + 1) / 2
+            val rightCount = count / 2
+            val minY = topInsetPx.coerceAtLeast(0)
+            val maxY = (screenHeight - bottomInsetPx).coerceAtLeast(minY)
+            fun yFor(index: Int, sideCount: Int): Int =
+                (minY + (maxY - minY) * (index + 1) / (sideCount + 1)).coerceIn(minY, maxY)
+            var leftIndex = 0
+            var rightIndex = 0
+            return List(count) { index ->
+                if (index % 2 == 0) {
+                    BulkBubblePlacement(onLeft = true, centerY = yFor(leftIndex++, leftCount))
+                } else {
+                    BulkBubblePlacement(onLeft = false, centerY = yFor(rightIndex++, rightCount))
+                }
+            }
+        }
+
+        /** Returns a gradual side/top cue; Fullscreen deliberately has no preview zone. */
+        private fun resolveMoveCue(
+            rawLeft: Int,
+            rawTop: Int,
+            windowWidth: Int,
+            screenWidth: Int,
+            windowHeight: Int,
+            screenHeight: Int,
+            edgeSnapPx: Int,
+            edgePreviewPx: Int,
+            islandHalfWidthPx: Int,
+            actionTarget: MoveTarget
+        ): MoveCue {
+            if (actionTarget == MoveTarget.Fullscreen) return MoveCue(MoveTarget.Fullscreen, 1f)
+            if (actionTarget != MoveTarget.None) return MoveCue(actionTarget, 1f)
+            val maxLeft = (screenWidth - windowWidth).coerceAtLeast(0)
+            val topCentered = abs(rawLeft + windowWidth / 2 - screenWidth / 2) <= islandHalfWidthPx
+            fun progress(distanceToEdge: Int): Float =
+                ((edgePreviewPx - distanceToEdge).toFloat() / (edgePreviewPx - edgeSnapPx).coerceAtLeast(1))
+                    .coerceIn(0f, 1f)
+            return when {
+                topCentered && rawTop <= edgePreviewPx -> MoveCue(MoveTarget.Island, progress(rawTop))
+                rawLeft <= edgePreviewPx -> MoveCue(MoveTarget.Left, progress(rawLeft))
+                rawLeft >= maxLeft - edgePreviewPx -> MoveCue(MoveTarget.Right, progress(maxLeft - rawLeft))
+                else -> MoveCue(MoveTarget.None, 0f)
             }
         }
 
@@ -1042,7 +1330,10 @@ class ExperimentalWindowControls(
         const val CORNER_EDGE_OVERLAP_DP = 6
         const val SIDE_HANDLE_DP = 38
         const val PARKED_HANDLE_TOUCH_SLOP_DP = 8
-        const val EDGE_PUSH_DP = 28
+        // A user should only need to reach an edge, not push an already clamped window outside
+        // the screen.  This small magnetic zone is intentional and avoids missed drops.
+        const val EDGE_SNAP_DP = 16
+        const val EDGE_PREVIEW_DP = 64
         const val ISLAND_TARGET_HALF_WIDTH_DP = 150
         const val ISLAND_BUBBLE_DROP_BOTTOM_DP = 110
         const val BUBBLE_FULLSCREEN_DROP_INSET_DP = 44
@@ -1055,5 +1346,15 @@ class ExperimentalWindowControls(
         const val FULLSCREEN_PROMOTION_SETTLE_MS = 180L
         const val OVERLAY_FRAME_MS = 32L
         const val RESIZE_COMMAND_INTERVAL_MS = 33L
+        const val CHROME_ENTER_DURATION_MS = 110L
+        const val BUBBLE_ENTER_DURATION_MS = 145L
+        const val BUBBLE_EXIT_DURATION_MS = 100L
+        const val SIBLING_VISIBILITY_SETTLE_MS = 90L
+        const val BULK_RESTORE_SETTLE_MS = 220L
+        const val BULK_BUBBLE_TOP_INSET_DP = 180
+        const val BULK_BUBBLE_BOTTOM_INSET_DP = 120
+        const val BULK_RESTORE_WIDTH_RATIO = 0.86f
+        const val BULK_RESTORE_HEIGHT_RATIO = 0.66f
+        val OVERLAY_ENTRANCE_INTERPOLATOR = DecelerateInterpolator(1.65f)
     }
 }

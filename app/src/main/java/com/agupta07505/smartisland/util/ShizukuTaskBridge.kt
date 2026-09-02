@@ -198,8 +198,35 @@ internal object ShizukuTaskBridge {
             bounds = readBounds(value),
             isFreeform = readWindowingMode(value) == WINDOWING_MODE_FREEFORM,
             isVisible = runCatching { task.isVisible }.getOrDefault(false),
-            token = readField(value, "token")
+            token = readTaskToken(value)
         )
+    }
+
+    /**
+     * TaskInfo exposes its WindowContainerToken via a hidden/TestApi getter on recent Android
+     * releases.  On Android 17 the backing field can be omitted from HiddenApiBypass's field
+     * enumeration even though the getter is present, which previously made every side-park
+     * request fail with "Task has no WindowManager token".
+     */
+    private fun readTaskToken(task: Any): Any? {
+        val getter = (task.javaClass.methods.asList() + hiddenMethods(task.javaClass))
+            .distinctBy { it.toGenericString() }
+            .firstOrNull { it.name == "getToken" && it.parameterTypes.isEmpty() }
+        val fromGetter = getter?.let { method ->
+            runCatching {
+                method.isAccessible = true
+                method.invoke(task)
+            }.getOrNull()
+        }
+        if (fromGetter != null) return fromGetter
+
+        var type: Class<*>? = task.javaClass
+        while (type != null) {
+            val fromPublicField = runCatching { type.getField("token").get(task) }.getOrNull()
+            if (fromPublicField != null) return fromPublicField
+            type = type.superclass
+        }
+        return readField(task, "token")
     }
 
     private fun readBounds(task: Any): Rect? {

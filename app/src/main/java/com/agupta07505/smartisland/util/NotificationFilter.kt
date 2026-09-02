@@ -47,7 +47,8 @@ object NotificationFilter {
         } else {
             if (packageName in SYSTEM_LEVEL_PACKAGES) return true
             if (packageName in disabledNotificationPackages) return true
-            if (useNotificationAllowlist && packageName !in allowedNotificationPackages) return true
+            // Every compatible app is enabled by default.  The explicit disabled set is the
+            // single source of truth, whether edited in Settings or from a notification card.
             if (isSystemLevelCategory(notification)) return true
             if (isSystemLevelPackage(packageName, packageManager)) return true
         }

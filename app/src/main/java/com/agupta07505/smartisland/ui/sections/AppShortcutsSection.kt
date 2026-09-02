@@ -235,7 +235,7 @@ fun AppShortcutsSection(
                 )
                 LauncherBehaviorToggle(
                     title = "Experimental window handles",
-                    subtitle = "Move with the bottom bar and resize from a corner. Push the window beyond the top near Smart Island for background/PiP, or keep pushing beyond a side to park it. The bar confirms PiP, ◀ or ▶. Double-tap it to minimize the controls. Requires Shizuku.",
+                    subtitle = "Move with the bottom bar and resize from a corner. Snap a centered window to the top to reduce it behind Smart Island, snap to a side to park it as a bubble, or snap to the bottom for fullscreen. The bar confirms ⌄, ◀, ▶ or ⛶. Double-tap it to minimize the controls. Requires Shizuku.",
                     checked = settings.enableExperimentalWindowControls,
                     onCheckedChange = { scope.launch { repository.setEnableExperimentalWindowControls(it) } }
                 )

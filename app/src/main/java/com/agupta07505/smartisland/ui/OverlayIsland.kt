@@ -27,8 +27,9 @@ fun OverlayIsland(
     statusBarHeight: Float,
     onOpenNotification: (IslandNotification, AppLaunchMode) -> Unit,
     onLaunchApp: (String, AppLaunchMode) -> Unit,
-    onOpenFloatingWindow: () -> Unit,
+    onOpenFloatingWindow: (String) -> Unit,
     onOpenControlCenter: () -> Unit,
+    onParkVisibleTasks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings by viewModel.settings.collectAsState()
@@ -38,6 +39,7 @@ fun OverlayIsland(
     val isLocked by viewModel.isLocked.collectAsState()
     val isInputActive by viewModel.isInputActive.collectAsState()
     val actionFeedback by viewModel.actionFeedback.collectAsState()
+    val pendingBanUndoPackage by viewModel.pendingBanUndoPackage.collectAsState()
     val context = LocalContext.current
 
     val isContentRedacted = isLocked && settings.lockScreenPrivacy == "AppIconOnly"
@@ -91,6 +93,7 @@ fun OverlayIsland(
         onOpenNotification = onOpenNotification,
         onNotificationActionCompleted = { key, feedback -> viewModel.completeNotificationAction(key, feedback) },
         onNotificationBanned = { packageName -> viewModel.banNotificationPackage(packageName) },
+        onUndoNotificationBan = viewModel::undoLastNotificationBan,
         onNotificationPinned = { key -> viewModel.toggleNotificationPinned(key) },
         onNotificationSnoozed = { key, durationMillis -> viewModel.snoozeNotification(key, durationMillis) },
         onLaunchApp = onLaunchApp,
@@ -98,10 +101,12 @@ fun OverlayIsland(
         onSwipeUpNotification = { key -> viewModel.swipeUpNotification(key) },
         onOpenFloatingWindow = onOpenFloatingWindow,
         onOpenControlCenter = onOpenControlCenter,
+        onParkVisibleTasks = onParkVisibleTasks,
         statusBarHeight = statusBarHeight,
         isInputActive = isInputActive,
         onReplyStateChanged = { viewModel.setInputActive(it) },
         actionFeedback = actionFeedback,
+        pendingBanUndoPackage = pendingBanUndoPackage,
         modifier = modifier
     )
 }

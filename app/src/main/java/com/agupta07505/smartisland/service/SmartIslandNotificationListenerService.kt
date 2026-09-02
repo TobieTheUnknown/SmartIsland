@@ -150,6 +150,19 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
                                     )
                                 }
                             }
+                            is SmartIslandCommand.UnbanNotificationPackage -> {
+                                val packageName = command.packageName
+                                // Mirror the undo in memory first.  DataStore follows for
+                                // persistence, but the next notification must not race it.
+                                currentSettings = currentSettings.copy(
+                                    disabledNotificationPackages = currentSettings.disabledNotificationPackages - packageName
+                                )
+                                serviceScope.launch {
+                                    repository.setDisabledNotificationPackages(
+                                        currentSettings.disabledNotificationPackages
+                                    )
+                                }
+                            }
                             is SmartIslandCommand.SeekTo -> {
                                 bestControllerFor(command.packageName)
                                     ?.transportControls
@@ -682,9 +695,7 @@ class SmartIslandNotificationListenerService : NotificationListenerService() {
         mode: IslandMode
     ): String? = when {
         mode == IslandMode.Music && !settings.mediaNotificationsEnabled -> "Media tab disabled"
-        sbn.packageName in settings.disabledNotificationPackages -> "Excluded by learning mode"
-        settings.useNotificationAllowlist && sbn.packageName !in settings.allowedNotificationPackages ->
-            "Not selected in normal mode"
+        sbn.packageName in settings.disabledNotificationPackages -> "Excluded in Smart Island settings"
         shouldSuppressFromIsland(sbn) -> "Filtered by Smart Island"
         else -> null
     }

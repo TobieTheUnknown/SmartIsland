@@ -41,6 +41,26 @@ The project is designed to be 100% transparent, hackable, and privacy-conscious:
 
 ---
 
+## What this fork adds
+
+This repository is a GPLv3 fork of [agupta07505/SmartIsland](https://github.com/agupta07505/SmartIsland). It keeps the parent project’s notification-first Island and focuses on practical Android multitasking, clearer notification choices, and a less intrusive overlay.
+
+| Area | Fork additions |
+| --- | --- |
+| **Windowed apps** | App shortcuts and notifications can launch full screen, freeform, or split screen. Freeform windows receive compact move and corner-resize handles through Shizuku. |
+| **Window bubbles** | Drag a window to either side to park it as an app-icon bubble; tap recalls it in freeform, long-press opens it full screen. Dragging the collapsed Island downward parks all currently visible user tasks into evenly distributed left/right bubbles. |
+| **Window lifecycle** | Exact task-ID reconciliation avoids package-based duplicate task restores on Android 17. Home can preserve known freeform work as bubbles, and controls follow the visible foreground window. |
+| **Notification choices** | All compatible apps are enabled by default. Exclude an app from the per-app list or directly from its notification; native Android notification handling remains independent. A ban can be undone briefly, and exclusions can be reset with confirmation. |
+| **Gestures & feedback** | App/notification gestures use axis locking, progressive targets and concise feedback. The expanded Island closes on a live outside tap; the collapsed Island long-press opens notification history. |
+| **Home tabs & widgets** | Configurable Apps, Notifications, Media and Widgets tabs; native widgets can be arranged across pages, mixed on a page, previewed by app, scrolled vertically, and sized up to an Island-preserving near-full-screen height. |
+| **Performance** | The overlay favors GPU transforms over repeated layout during expand/collapse. Window-chrome and bubble animations are short, interruptible, and respect Android’s reduced-animation setting. |
+
+### Notes for the upstream project
+
+The task-ID based freeform/bubble handling and the notification exclusion model are intentionally isolated and may be useful upstream. We invite original SmartIsland contributors to inspect, adapt, or improve these ideas in the parent project while preserving its design goals and GPLv3 licensing.
+
+---
+
 ## Downloads & Safety
 
 * **Download APK**: Obtain the latest signed fork build from the [GitHub Releases](https://github.com/TobieTheUnknown/SmartIsland/releases/latest) page, when available; development builds are produced from this branch for device testing.
@@ -94,7 +114,7 @@ The project is designed to be 100% transparent, hackable, and privacy-conscious:
 | **In-App GitHub Release Checker** | In-app GitHub update checks and changelog insights with an explicit user toggle (`allowNetworkChecks`) and strict offline mode fallback. |
 | **Full-Color App Icons** | Extracted launcher icons with LRU caching for crisp, authentic app icons in both collapsed pill and expanded cards. |
 | **Battery Modes (Low & Saver)** | Dynamic Battery island displaying Green for Charging, Pulsing Red for Low Battery (&le; 20%), and Warm Amber for Battery Saver ON with live battery percentage badge. |
-| **5-Gesture Control Engine** | Complete intuitive gesture system: Single Tap, Quick Swipe Up, Hold + Swipe Up (300ms haptic), Swipe Down (Floating window), and Horizontal Swipe Left/Right. |
+| **Gesture Control Engine** | Tap, hold, axis-locked notification/app swipes, and a collapsed-Island swipe-down that parks visible tasks as evenly distributed bubbles. |
 | **Split Island Multi-State** | Secondary auxiliary bubble for concurrent background activities (e.g. Music + Hotspot, Call + Bluetooth, Timer + Music). |
 | **Wavy Music Player** | Real-time audio waveform scrubber, ambient album artwork background glow, track metadata, and a reactive, actionable audio-output label. |
 | **Message Sync Suppression** | Automatically filters background message polling notifications (e.g. Snapchat, WhatsApp sync) to prevent download mode hijacking. |
@@ -104,7 +124,7 @@ The project is designed to be 100% transparent, hackable, and privacy-conscious:
 | **Wi-Fi Hotspot Monitor** | Live tethering client counter, SSID badge, data usage, and quick turn-off action. |
 | **Flashlight & Screen Recording** | Active torch toggle card and live screen recording timer overlay. |
 | **App Shortcuts Launcher** | Quick-launch grid with up to 8 pinned apps or auto-filled recent applications. |
-| **Shizuku Freeform Sessions** | Move/resize controls, independent multi-window tracking, edge parking bubbles, Home-to-bubble return, task-ID recovery, tap-to-recall, and long-press-to-fullscreen. |
+| **Shizuku Freeform Sessions** | Move/resize controls, independent multi-window tracking, edge parking bubbles, Home-to-bubble return, task-ID recovery, tap-to-recall, long-press-to-fullscreen, and bulk parking from the collapsed Island. |
 | **Native Widget Pages** | Multiple Android widgets per reorderable page, live previews, vertical scrolling, per-widget sizing, and automatic or user-defined Island height up to 80% of the available screen area. |
 | **Custom RGB Color Studio** | Fine-grained Red, Green, Blue slider color picker with live Hex preview for all 13 dynamic modes. |
 | **Notch & Layout Presets** | Instant 1-tap calibration for Center Hole, Wide Island, Left Corner, Right Corner, and Compact Pill. |
@@ -144,7 +164,7 @@ Smart Island features a comprehensive gesture engine to manage notifications, mu
 | **1** | **Tap collapsed pill** | **Expand & Collapse** | Tap the Island to open its current page; tap outside the live overlay to collapse it. Long-pressing the collapsed notch opens Notification History. |
 | **2** | **Tap an app/notification** | **Full Screen** | A normal tap opens the selected source application full screen. |
 | **3** | **Long press an app/notification** | **Split Screen** | Hold the selected card or app icon without dragging to request Android split screen. |
-| **4** | **Swipe Down** | **Floating Window** | Drag the selected app or notification downward to launch it freeform. Swipe an app upward to collapse the launcher. *(Requires Shizuku or OEM freeform support.)* |
+| **4** | **Swipe Down** | **Floating Window / Park tasks** | In the expanded Island, drag the selected app or notification downward to launch it freeform. From the collapsed Island, swipe down to park all visible user tasks into alternating side bubbles. *(Requires Shizuku or OEM freeform support.)* |
 | **5** | **Swipe Left / Right** | **Switch Item** | Horizontal gesture locking navigates notifications and tabs while reducing accidental vertical dismissals and media seeks. |
 
 ---

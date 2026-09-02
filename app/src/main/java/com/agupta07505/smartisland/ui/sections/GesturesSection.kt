@@ -228,7 +228,7 @@ private fun NotificationTutorialDialog(onDismiss: () -> Unit) {
         Triple("Welcome to Smart Island", "The pill gathers apps, notifications and media. Tap it to expand; tap outside it to close.", Icons.Rounded.Notifications),
         Triple("One card, four gestures", "Tap: full screen. Hold: split screen. Swipe down: window. Swipe up: Mark Read or dismiss exactly this notification, depending on Settings.", Icons.Rounded.TouchApp),
         Triple("Media stays predictable", "Drag the timeline horizontally to seek. Vertical card gestures are locked away from the timeline, so they do not move playback.", Icons.Rounded.MusicNote),
-        Triple("Make it yours", "Apps & Notifications controls filtering and learning. App Shortcuts configures the dock. Widgets configures pages. Gesture Guide is always available here.", Icons.Rounded.Settings)
+        Triple("Make it yours", "Apps & Notifications controls which apps are excluded. App Shortcuts configures the dock. Widgets configures pages. Gesture Guide is always available here.", Icons.Rounded.Settings)
     )
     val page = pages[step]
     AlertDialog(

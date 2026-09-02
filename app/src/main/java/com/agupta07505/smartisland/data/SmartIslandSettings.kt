@@ -56,8 +56,10 @@ data class SmartIslandSettings(
     val navigationEnabled: Boolean = true,
     val mediaNotificationsEnabled: Boolean = true,
     val disabledNotificationPackages: Set<String> = emptySet(),
+    /** Legacy storage retained for a safe settings migration; it no longer controls filtering. */
     val allowedNotificationPackages: Set<String> = emptySet(),
-    val useNotificationAllowlist: Boolean = true,
+    /** Smart Island now always starts from allow-all and uses disabledNotificationPackages only. */
+    val useNotificationAllowlist: Boolean = false,
     val showNotificationBlockButton: Boolean = true,
     val disabledSoundPackages: Set<String> = emptySet(),
     val hideWhenIdle: Boolean = false,

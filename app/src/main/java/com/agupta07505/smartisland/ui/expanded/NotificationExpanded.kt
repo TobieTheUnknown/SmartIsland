@@ -256,7 +256,7 @@ fun NotificationExpanded(
                     }
                 }
             }
-            if (notification != null && !settings.useNotificationAllowlist && settings.showNotificationBlockButton) {
+            if (notification != null && settings.showNotificationBlockButton) {
                 Box(
                     modifier = Modifier
                         .size(28.dp)

@@ -7,6 +7,7 @@
 package com.agupta07505.smartisland.service
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExperimentalWindowControlsTest {
@@ -18,12 +19,12 @@ class ExperimentalWindowControlsTest {
     private val islandHalfWidth = 450
 
     @Test
-    fun pushingCenteredWindowAboveScreenTargetsIsland() {
+    fun snappingCenteredWindowToTopTargetsIsland() {
         assertEquals(
             ExperimentalWindowControls.MoveTarget.Island,
             ExperimentalWindowControls.resolveMoveTarget(
                 rawLeft = 222,
-                rawTop = -90,
+                rawTop = 80,
                 windowWidth = windowWidth,
                 screenWidth = screenWidth,
                 windowHeight = windowHeight,
@@ -35,36 +36,36 @@ class ExperimentalWindowControlsTest {
     }
 
     @Test
-    fun pushingWindowPastEitherSideTargetsThatEdge() {
+    fun snappingWindowToEitherSideTargetsThatEdge() {
         assertEquals(
             ExperimentalWindowControls.MoveTarget.Left,
-            ExperimentalWindowControls.resolveMoveTarget(-90, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
+            ExperimentalWindowControls.resolveMoveTarget(80, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
         )
         assertEquals(
             ExperimentalWindowControls.MoveTarget.Right,
-            ExperimentalWindowControls.resolveMoveTarget(540, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
+            ExperimentalWindowControls.resolveMoveTarget(360, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
         )
     }
 
     @Test
-    fun merelyTouchingScreenEdgeDoesNotParkWindow() {
+    fun stayingOutsideTheMagneticZoneDoesNotParkWindow() {
         assertEquals(
             ExperimentalWindowControls.MoveTarget.None,
-            ExperimentalWindowControls.resolveMoveTarget(0, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
+            ExperimentalWindowControls.resolveMoveTarget(push + 1, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
         )
         assertEquals(
             ExperimentalWindowControls.MoveTarget.None,
-            ExperimentalWindowControls.resolveMoveTarget(444, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
+            ExperimentalWindowControls.resolveMoveTarget(screenWidth - windowWidth - push - 1, 200, windowWidth, screenWidth, windowHeight, screenHeight, push, islandHalfWidth)
         )
     }
 
     @Test
-    fun pushingWindowPastBottomTargetsFullscreen() {
+    fun snappingWindowToBottomTargetsFullscreen() {
         assertEquals(
             ExperimentalWindowControls.MoveTarget.Fullscreen,
             ExperimentalWindowControls.resolveMoveTarget(
                 rawLeft = 220,
-                rawTop = screenHeight - windowHeight + push + 1,
+                rawTop = screenHeight - windowHeight - push,
                 windowWidth = windowWidth,
                 screenWidth = screenWidth,
                 windowHeight = windowHeight,
@@ -73,6 +74,23 @@ class ExperimentalWindowControlsTest {
                 islandHalfWidthPx = islandHalfWidth
             )
         )
+    }
+
+    @Test
+    fun bulkBubblesAlternateSidesAndDistributeEachSideEvenly() {
+        val placements = ExperimentalWindowControls.bulkBubblePlacements(
+            count = 5,
+            screenHeight = 2000,
+            topInsetPx = 200,
+            bottomInsetPx = 200
+        )
+
+        assertEquals(listOf(true, false, true, false, true), placements.map { it.onLeft })
+        assertEquals(3, placements.count { it.onLeft })
+        assertEquals(2, placements.count { !it.onLeft })
+        assertTrue(placements.all { it.centerY in 200..1800 })
+        assertTrue(placements.filter { it.onLeft }.zipWithNext().all { (a, b) -> a.centerY < b.centerY })
+        assertTrue(placements.filter { !it.onLeft }.zipWithNext().all { (a, b) -> a.centerY < b.centerY })
     }
 
     @Test
